@@ -1,7 +1,7 @@
 # PRD — CRM учебного центра
 
 Версия 1.0 · 2026-12-16
-Источники: [ТЗ](docs/ТЗ%20CRM%20учебного%20центра.pdf), [пояснения к ТЗ](docs/ТЗ%20пояснения%20к%20аттестации.pdf), [CLAUDE.md](CLAUDE.md), [docs/crm-er-diagram.png](docs/crm-er-diagram.png), [docs/crm-data-flow-diagram.png](docs/crm-data-flow-diagram.png).
+Источники: ТЗ аттестационного проекта и пояснения к нему (PDF автора курса, в репозиторий не входят), [CLAUDE.md](CLAUDE.md), [docs/crm-er-diagram.png](docs/crm-er-diagram.png), [docs/crm-data-flow-diagram.png](docs/crm-data-flow-diagram.png).
 Технические детали — в [SPEC.md](SPEC.md), внешний вид — в [DESIGN.md](DESIGN.md).
 
 ## 1. Зачем
