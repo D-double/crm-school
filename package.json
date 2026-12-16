@@ -1,0 +1,25 @@
+{
+  "name": "crm-school",
+  "private": true,
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:packages": "pnpm --filter @crm/shared build && pnpm --filter @crm/db build",
+    "build": "pnpm build:packages && pnpm --filter @crm/api build && pnpm --filter @crm/web build",
+    "dev": "pnpm build:packages && pnpm --parallel --filter @crm/api --filter @crm/web dev",
+    "db:generate": "pnpm --filter @crm/db generate",
+    "db:migrate": "pnpm --filter @crm/db migrate",
+    "db:seed": "pnpm --filter @crm/db seed",
+    "test": "pnpm build:packages && pnpm --filter @crm/api test",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.22",
+    "@neon/env": "^2.1.25"
+  }
+}

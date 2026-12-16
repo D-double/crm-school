@@ -1,0 +1,409 @@
+# SPEC — CRM учебного центра
+
+Версия 1.0 · 2026-12-16
+Что и зачем — в [PRD.md](PRD.md), внешний вид — в [DESIGN.md](DESIGN.md).
+Схема базы и потоки данных — [docs/crm-er-diagram.png](docs/crm-er-diagram.png) и [docs/crm-data-flow-diagram.png](docs/crm-data-flow-diagram.png). Этот документ им следует; отступления перечислены в разделе 2.4.
+
+---
+
+## 1. Архитектура монорепозитория
+
+```
+crm-school/
+├─ apps/
+│  ├─ web/        Next.js (App Router): CRM-интерфейс + публичный сайт с RAG-чатом
+│  ├─ api/        Nest.js: REST API, вход, роли, бизнес-правила, ИИ, Telegram-вебхук
+│  └─ mcp/        MCP-сервер (stdio), ходит в api по токену
+├─ packages/
+│  ├─ db/         Drizzle: схема, SQL-миграции, сид с вымышленными данными
+│  └─ shared/     Роли, enum'ы, zod-схемы DTO, общие типы
+├─ docs/          Диаграммы
+├─ .env.example
+└─ pnpm-workspace.yaml
+```
+
+**Поток запроса (процесс 1 на схеме потоков данных):** все входы — веб, ИИ-ассистент, MCP, Telegram — проходят через `apps/api`. Там guard определяет пользователя и роль, а сервисы фильтруют данные по владельцу. Веб никогда не ходит в базу напрямую.
+
+| Вход | Как определяется пользователь |
+|---|---|
+| Веб (CRM) | JWT в httpOnly-cookie `session` |
+| MCP-сервер | `Authorization: Bearer <api_token>` → хеш сравнивается с `api_tokens.token_hash` → `users` |
+| Telegram-бот | `telegram_chat_id` → `parents` → один студент |
+| Чат на сайте | Аноним. Доступ только к RAG по `documents`, ни к одной таблице CRM |
+
+**Технологии:**
+- pnpm workspaces (скрипты в корневом `package.json`), TypeScript 5.9 strict. Пакеты `packages/*` собираются в `dist` (CommonJS) до запуска приложений.
+- `apps/web`: Next.js, Tailwind CSS, shadcn/ui, TanStack Table, React Hook Form + zod, Recharts.
+- `apps/api`: Nest.js 11 (CommonJS; Nest 12 вышел только в ESM и пока неудобен для тестов на Jest), Drizzle ORM, драйвер `pg` (node-postgres) с pooled-строкой Neon, argon2id (`@node-rs/argon2`) для хешей, `@nestjs/jwt`, `@nestjs/throttler`, Jest + supertest.
+- `apps/web`: Next.js 16. Защита страниц по ролям — в `proxy.ts` (в Next 16 так называется бывший middleware).
+- Файлы (документы для RAG): **Neon Object Storage**, приватный бакет `uploads` (объявлен в `neon.ts`). S3-совместимый, ветвится вместе с базой. Доступ через AWS S3 SDK, скачивание — по временной подписанной ссылке на 5 минут. В `documents.source_file` хранится ключ объекта.
+- ИИ-ассистент в CRM: Anthropic SDK, `claude-sonnet-5-5` с tool use.
+- RAG (чат на сайте): **Google Gemini** через SDK `@google/genai`, один ключ `GEMINI_API_KEY`.
+  - Ответы: `gemini-3.8-flash`, при недоступности автоматически `gemini-3.5-flash-lite` (раздел 8).
+  - Эмбеддинги: `gemini-embedding-2` с `outputDimensionality: 1536`. Это совпадает с `vector(1536)` в ER-схеме и входит в рекомендованные Google значения (768 / 1536 / 3072). Для этой модели Google сам нормализует векторы нестандартной длины, ручная нормализация не нужна.
+  - Источник: официальная документация https://aistudio.google.com/docs/embeddings.
+- Чтобы cookie не была кросс-доменной, web проксирует `/api/*` в API через `rewrites` в `next.config`. Браузер видит один домен.
+
+**Модули Nest (`apps/api/src`):** `auth`, `users`, `leads`, `students`, `parents`, `courses`, `rooms`, `groups`, `schedule`, `lessons`, `attendance`, `billing` (charges, payments, balance), `dashboard`, `documents` (загрузка и индексация), `rag`, `assistant`, `mcp-tokens`, `telegram`, `common` (guards, декораторы, фильтры ошибок).
+
+---
+
+## 2. База данных (по ER-схеме)
+
+Postgres на Neon. Расширения: `pgcrypto` (`gen_random_uuid()`), `vector`, `btree_gist`. Все `id` имеют тип `uuid`.
+
+### 2.1 Таблицы
+
+**Доступ и пользователи**
+| Таблица | Поля | Ключи и ограничения |
+|---|---|---|
+| `users` | email, password_hash, full_name, phone, role `user_role(admin, manager, teacher, student)`, is_active, created_at | email UQ |
+| `api_tokens` | user_id, name, token_hash, expires_at, last_used_at | user_id → users; token_hash UQ |
+
+**Продажи**
+| Таблица | Поля | Ключи и ограничения |
+|---|---|---|
+| `leads` | full_name, phone, source, course_id, manager_id, status `lead_status(new, contacted, trial, paid)`, trial_lesson_at, comment, created_at | course_id → courses (0..1); manager_id → users (0..1) |
+| `lead_status_history` | lead_id, from_status, to_status, changed_by, changed_at | lead_id → leads; changed_by → users |
+
+**Студенты и родители**
+| Таблица | Поля | Ключи и ограничения |
+|---|---|---|
+| `students` | user_id, lead_id, full_name, phone, birth_date, status `student_status(active, paused, left)`, created_at | user_id → users UQ (связь 1:1, может быть пусто — студент без входа); lead_id → leads UQ, может быть пусто |
+| `parents` | student_id, full_name, phone, telegram_chat_id, link_code | student_id → students; telegram_chat_id UQ; link_code UQ |
+
+**Курсы, группы, расписание**
+| Таблица | Поля | Ключи и ограничения |
+|---|---|---|
+| `courses` | name, description, level, price_month, is_active | — |
+| `rooms` | name, capacity, is_active | name UQ |
+| `groups` | name, course_id, teacher_id, start_date, end_date, max_students, status `group_status(planned, active, finished)` | course_id → courses; teacher_id → users (role = teacher) |
+| `group_students` | group_id, student_id, joined_at, left_at | UQ(group_id, student_id) |
+| `schedule_slots` | group_id, room_id, weekday smallint 1–7, start_time, end_time | CHECK end_time > start_time |
+| `lessons` | group_id, room_id, starts_at, ends_at, topic, status `lesson_status(planned, done, cancelled)` | EXCLUDE по аудитории и времени (раздел 5) |
+| `attendance` | lesson_id, student_id, status `attendance_status(present, absent, late, excused)`, marked_by, marked_at | UQ(lesson_id, student_id) |
+
+**Деньги**
+| Таблица | Поля | Ключи и ограничения |
+|---|---|---|
+| `charges` | enrollment_id, period (date, первое число месяца), amount, created_at | enrollment_id → group_students |
+| `payments` | student_id, amount, paid_at, method `payment_method(cash, card, transfer)`, accepted_by, comment | accepted_by → users; CHECK amount > 0 |
+| `v_student_balance` (VIEW) | student_id, charged, paid, debt | см. раздел 4 |
+
+**ИИ и RAG**
+| Таблица | Поля | Ключи и ограничения |
+|---|---|---|
+| `documents` | course_id (пусто = общий документ), title, source_file, uploaded_by, created_at | course_id → courses (0..1) |
+| `document_chunks` | document_id, chunk_index, content, embedding vector(1536), metadata jsonb | document_id → documents ON DELETE CASCADE; HNSW-индекс `vector_cosine_ops` |
+| `ai_messages` | user_id (пусто = сайт), channel `ai_channel(crm, site, telegram, mcp)`, session_id uuid, role `ai_role(user, assistant)`, content, sources jsonb, created_at | индекс (session_id, created_at) |
+
+### 2.2 Связи (кратко)
+
+- `users 1 — 0..1 students`, `users 1 — N api_tokens`, `users 1 — N groups` (преподаватель), `users 0..1 — N leads` (менеджер).
+- `leads 1 — N lead_status_history`, `leads 0..1 — 0..1 students`.
+- `courses 1 — N groups`, `courses 0..1 — N leads`, `courses 0..1 — N documents`.
+- `groups 1 — N group_students`, `groups 1 — N schedule_slots`, `groups 1 — N lessons`.
+- `students 1 — N group_students`, `students 1 — N payments`, `students 1 — N attendance`, `students 1 — N parents`.
+- `group_students 1 — N charges`.
+- `rooms 1 — N schedule_slots`, `rooms 1 — N lessons`.
+- `lessons 1 — N attendance`.
+- `documents 1 — N document_chunks`.
+- Поля `*_by` и `ai_messages.user_id` ссылаются на `users.id`.
+
+### 2.3 Индексы
+
+`leads(status)`, `leads(manager_id)`, `groups(teacher_id)`, `lessons(group_id, starts_at)`, `attendance(student_id)`, `payments(student_id, paid_at)`, `charges(enrollment_id, period)`, `group_students(student_id)`.
+
+### 2.4 Дополнения к ER-схеме
+
+Это ограничения, которые не меняют таблицы и связи, но защищают данные:
+1. `UQ(charges.enrollment_id, period)` — одно начисление за месяц на одно зачисление, чтобы повторный запуск не задвоил долг.
+2. `CHECK` на суммы (> 0), на время (`ends_at > starts_at`) и на `weekday BETWEEN 1 AND 7`.
+3. EXCLUDE на `lessons` не учитывает отменённые уроки (`WHERE status <> 'cancelled'`), чтобы отменённый урок не блокировал аудиторию.
+
+Расширения, EXCLUDE-ограничение, VIEW и HNSW-индекс пишутся вручную в SQL-миграции: Drizzle генерирует только таблицы.
+
+---
+
+## 3. Страницы по ролям (`apps/web`)
+
+Публичные страницы:
+- `/` — лендинг с курсами из `courses` и чатом на сайте (RAG).
+- `/login` — вход.
+
+CRM (`/app/*`, доступна после входа). Меню строится по роли, но права всё равно проверяет API.
+
+| Страница | Админ | Менеджер | Преподаватель | Студент |
+|---|:-:|:-:|:-:|:-:|
+| `/app` — дашборд (цифры и графики) | ✅ | — | — | — |
+| `/app/leads` — канбан и таблица лидов, карточка, история этапов | ✅ | ✅ | — | — |
+| `/app/students` — список, карточка: группы, посещаемость, баланс, родители | ✅ | ✅ | — | — |
+| `/app/payments` — оплаты, начисления, должники | ✅ | ✅ | — | — |
+| `/app/courses` — курсы | ✅ | 👁 | — | — |
+| `/app/rooms` — аудитории | ✅ | 👁 | — | — |
+| `/app/groups` — группы, состав, шаблон расписания | ✅ | 👁 + зачисление | свои 👁 | — |
+| `/app/schedule` — календарь уроков (неделя) | ✅ | 👁 | свои | — |
+| `/app/lessons/[id]` — урок и отметка посещаемости | ✅ | 👁 | свои ✏️ | — |
+| `/app/users` — пользователи, сброс пароля | ✅ | — | — | — |
+| `/app/documents` — документы для RAG, загрузка | ✅ | — | — | — |
+| `/app/tokens` — мои MCP-токены | ✅ | ✅ | ✅ | — |
+| `/app/me` — моё расписание, посещаемость, начисления, оплаты, долг | — | — | — | ✅ |
+| Панель ИИ-ассистента (на всех страницах `/app`) | ✅ | ✅ | ✅ | ✅ |
+
+👁 — только просмотр, ✏️ — редактирование.
+
+---
+
+## 4. Как считается долг
+
+Долг никогда не вводят руками и не хранят. Его считает представление `v_student_balance`:
+
+```sql
+CREATE VIEW v_student_balance AS
+SELECT s.id AS student_id,
+       COALESCE(c.charged, 0)                      AS charged,
+       COALESCE(p.paid, 0)                         AS paid,
+       COALESCE(c.charged, 0) - COALESCE(p.paid, 0) AS debt
+FROM students s
+LEFT JOIN (SELECT gs.student_id, SUM(ch.amount) AS charged
+           FROM charges ch JOIN group_students gs ON gs.id = ch.enrollment_id
+           GROUP BY gs.student_id) c ON c.student_id = s.id
+LEFT JOIN (SELECT student_id, SUM(amount) AS paid
+           FROM payments GROUP BY student_id) p ON p.student_id = s.id;
+```
+
+Суммы считаются в подзапросах до JOIN, иначе оплаты умножились бы на количество начислений.
+
+- **Начисления.** Админ или менеджер нажимает «Начислить за месяц», выбирает месяц. Для каждого зачисления, активного в этом месяце (`joined_at` ≤ конец месяца и (`left_at` пусто или `left_at` ≥ начало месяца)), студент в статусе не `left`, создаётся `charges` с суммой `courses.price_month`. Повторный запуск ничего не дублирует: `ON CONFLICT DO NOTHING` по UQ из раздела 2.4. Неполные месяцы не пересчитываются — это упрощение MVP.
+- **Оплаты.** Менеджер вносит `payments`, `accepted_by` = текущий пользователь.
+- `debt > 0` — студент должен, `debt < 0` — переплата (аванс), `debt = 0` — расчёт закрыт.
+- Ошибочную оплату или начисление может удалить только админ, с обязательным комментарием в логе действий.
+- Деньги хранятся как `numeric(12,2)`, в коде — строкой или decimal, без float.
+
+---
+
+## 5. Как не допускается двойная бронь аудитории
+
+Защита в три слоя. Главный — база: даже при одновременных запросах или ошибке в коде двойная бронь невозможна.
+
+1. **База (главный слой):**
+   ```sql
+   ALTER TABLE lessons ADD CONSTRAINT lessons_room_no_overlap
+     EXCLUDE USING gist (room_id WITH =, tstzrange(starts_at, ends_at, '[)') WITH &&)
+     WHERE (status <> 'cancelled');
+   ```
+   Диапазон `[)`: урок 10:00–11:00 и урок 11:00–12:00 не конфликтуют.
+2. **API:** перед вставкой сервис проверяет пересечения и возвращает понятную ошибку `409 Conflict`: «Аудитория 204 занята: группа "Python-1", 12.01 10:00–11:30». Если гонку всё же поймала база (код ошибки Postgres `23P01`), фильтр ошибок превращает её в тот же 409.
+3. **UI:** при выборе аудитории и времени показываются занятые слоты, чтобы не довести до ошибки.
+
+**Генерация уроков из шаблона.** `POST /groups/:id/lessons/generate` проходит по `schedule_slots` от `start_date` до `end_date` и создаёт уроки в одной транзакции. Если хоть один урок конфликтует, ничего не создаётся, а в ответе приходит список всех конфликтов. Время хранится в `timestamptz`, часовой пояс центра задаётся через `APP_TIMEZONE` (по умолчанию `Asia/Tashkent`).
+
+**Сохранение шаблона.** При сохранении `schedule_slots` API заранее проверяет, нет ли пересечения с другими слотами той же аудитории в тот же день недели и в пересекающиеся даты групп. Это даёт раннее предупреждение, а гарантию всё равно даёт ограничение на `lessons`.
+
+---
+
+## 6. API и правила доступа
+
+REST, префикс `/api`, JSON, ошибки на русском в формате `{ "message", "code" }`. Входные данные проверяются zod-схемами из `packages/shared`.
+
+### 6.1 Как устроена проверка
+
+- `JwtAuthGuard` (или `ApiTokenGuard` для MCP) кладёт в запрос `user { id, role, studentId? }`.
+- `@Roles(...)` + `RolesGuard` — грубая проверка: пускает ли роль к эндпоинту вообще.
+- **Скоупинг в сервисах** — точная проверка: какие строки видны. Каждый метод сервиса принимает `actor` и добавляет условие в запрос:
+  - преподаватель: `groups.teacher_id = actor.id`, а для уроков и посещаемости — через группу;
+  - студент: `students.user_id = actor.id`.
+- Чужой объект возвращает **404**, а не 403, чтобы нельзя было узнать, существует ли он.
+- Те же сервисы вызывают ИИ-ассистент, MCP и бот. Отдельного пути к данным в обход скоупинга нет.
+
+### 6.2 Эндпоинты и матрица доступа
+
+A — админ, M — менеджер, T — преподаватель, S — студент. «свои» — со скоупингом.
+
+| Метод и путь | A | M | T | S |
+|---|:-:|:-:|:-:|:-:|
+| `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` | ✅ | ✅ | ✅ | ✅ |
+| `GET/POST/PATCH /users`, `POST /users/:id/reset-password` | ✅ | — | — | — |
+| `GET/POST/PATCH /leads`, `GET /leads/:id/history` | ✅ | ✅ | — | — |
+| `PATCH /leads/:id/status` (пишет `lead_status_history`) | ✅ | ✅ | — | — |
+| `POST /leads/:id/convert` → студент (+ учётка, если нужно) | ✅ | ✅ | — | — |
+| `GET/POST/PATCH /students`, `GET /students/:id` | ✅ | ✅ | — | — |
+| `GET/POST/DELETE /students/:id/parents`, `POST /parents/:id/link-code` | ✅ | ✅ | — | — |
+| `GET /courses`, `GET /rooms` | ✅ | ✅ | ✅ | — |
+| `POST/PATCH /courses`, `POST/PATCH /rooms` | ✅ | — | — | — |
+| `GET /groups`, `GET /groups/:id` | ✅ | ✅ | свои | — |
+| `POST/PATCH /groups`, `PUT /groups/:id/slots`, `POST /groups/:id/lessons/generate` | ✅ | — | — | — |
+| `POST/DELETE /groups/:id/students` (зачисление) | ✅ | ✅ | — | — |
+| `GET /lessons?from&to&groupId&roomId` | ✅ | ✅ | свои | — |
+| `POST/PATCH /lessons/:id` (перенос, отмена, тема) | ✅ | — | свои: только тема и статус `done` | — |
+| `GET /lessons/:id/attendance`, `PUT /lessons/:id/attendance` | ✅ | 👁 | свои | — |
+| `GET /charges`, `POST /charges/run?period=YYYY-MM` | ✅ | ✅ | — | — |
+| `GET/POST /payments` | ✅ | ✅ | — | — |
+| `DELETE /payments/:id`, `DELETE /charges/:id` | ✅ | — | — | — |
+| `GET /balances`, `GET /balances/debtors` | ✅ | ✅ | — | — |
+| `GET /me/schedule`, `GET /me/attendance`, `GET /me/billing` | — | — | — | ✅ |
+| `GET /dashboard/*` | ✅ | — | — | — |
+| `GET/POST/DELETE /documents` (загрузка запускает индексацию) | ✅ | — | — | — |
+| `GET/POST/DELETE /tokens` (свои MCP-токены) | ✅ | ✅ | ✅ | — |
+| `POST /assistant/chat` (CRM-ассистент) | ✅ | ✅ | ✅ | ✅ |
+| `POST /public/chat` (RAG, без входа, rate limit) | аноним |
+| `GET /public/courses` | аноним |
+| `POST /telegram/webhook` (проверяет secret token Telegram) | Telegram |
+
+### 6.3 Вход
+
+- `POST /auth/login { email, password }` → argon2id verify → JWT (`sub`, `role`, срок 8 ч) в cookie `httpOnly; Secure; SameSite=Lax`.
+- Rate limit на вход: 5 попыток в минуту с одного IP и email.
+- Неактивный пользователь (`is_active = false`) не входит, его действующий токен отклоняется.
+- Пароль, хеш и токены не попадают в логи и ответы API.
+
+---
+
+## 7. ИИ-ассистент в CRM
+
+- `POST /assistant/chat { sessionId, message }`. Ответ идёт потоком (SSE).
+- Модель получает **набор инструментов, отфильтрованный по роли**. Каждый инструмент — обёртка над методом сервиса с тем же `actor`, поэтому скоупинг из раздела 6.1 работает и здесь. Модель не пишет SQL.
+
+| Инструмент | A | M | T | S |
+|---|:-:|:-:|:-:|:-:|
+| `search_students(query)` | ✅ | ✅ | только из своих групп | — |
+| `get_student_balance(studentId)` | ✅ | ✅ | — | только свой |
+| `list_debtors(groupId?, minDebt?)` — «Кто из группы AI-1 не заплатил?» | ✅ | ✅ | — | — |
+| `list_leads(status?, period?)` | ✅ | ✅ | — | — |
+| `get_schedule(from, to, groupId?)` | ✅ | ✅ | свои | своё |
+| `get_attendance(groupId? / studentId?, period)` | ✅ | ✅ | свои | своя |
+| `get_dashboard_stats(period)` | ✅ | — | — | — |
+
+- Системный промпт: роль пользователя, текущая дата, правила. Отвечать только по данным из инструментов; не знаешь — так и скажи; не выдумывай цифры; на просьбы за пределами роли вежливо откажи.
+- Защита от prompt injection: даже если модель «уговорят», инструмента вне роли у неё просто нет, а сервис всё равно проверяет `actor`.
+- Только чтение: ассистент ничего не создаёт и не меняет в MVP.
+- Всё пишется в `ai_messages` (channel `crm`), инструменты и их аргументы — в `sources`.
+- Лимит: не больше 6 вызовов инструментов на ответ, ответ не длиннее 1024 токенов.
+
+---
+
+## 8. RAG: чат на сайте
+
+**Индексация (процесс 9, только админ):**
+1. Админ загружает `.md`, `.txt` или `.pdf` (до 10 МБ) и выбирает курс или «общий». Файл кладётся в бакет `uploads` по ключу `documents/<id>.<ext>`, создаётся запись в `documents`. Уже сделано: `GET/POST /documents`, `GET /documents/:id/download`, `DELETE /documents/:id` (только админ), страница `/app/documents`.
+2. Текст извлекается (для PDF — `pdf-parse`) и режется на фрагменты по ~800 токенов с перекрытием ~100, по границам абзацев. Лимит модели — 8192 токена на текст, так что запас большой.
+3. Эмбеддинги считаются пачками через `ai.models.embedContent` с несколькими отдельными `contents` (каждый фрагмент — отдельный элемент, иначе Google склеит их в один вектор). Сохраняются в `document_chunks` (`chunk_index`, `metadata`: страница, заголовок раздела, модель эмбеддинга).
+   - У `gemini-embedding-2` нет параметра `task_type`: тип задачи передаётся префиксом в тексте. Для фрагмента: `title: {название документа} | text: {фрагмент}`.
+   - Документы индексируются этой же моделью и той же размерностью, что и вопросы. При смене модели все документы переиндексируются.
+4. Повторная загрузка документа удаляет старые фрагменты (каскад) и пишет новые.
+
+**Ответ (процесс 8):**
+1. `POST /public/chat { sessionId, message }` → эмбеддинг вопроса с префиксом `task: question answering | query: {вопрос}`.
+2. Поиск: `ORDER BY embedding <=> $q LIMIT 5`, отсекаются фрагменты с косинусным расстоянием больше порога (`RAG_MAX_DISTANCE`, подбирается на демо-документах).
+3. Если подходящих фрагментов нет, модель не вызывается. Ответ: «В документах о курсах этого нет. Оставьте заявку — менеджер ответит».
+4. Иначе Gemini получает вопрос и пронумерованные фрагменты с инструкцией: отвечать только по ним, на русском, ставить ссылки `[1]`, `[2]`, ничего не додумывать. Температура низкая (0.2).
+   - **Переключение моделей:** порядок задаётся `GEMINI_CHAT_MODELS=gemini-3.8-flash,gemini-3.5-flash-lite`. Если первая модель отвечает ошибкой недоступности (404 — модели нет, 429 — лимит, 500/503 — сбой) или не отвечает за 15 секунд, тот же запрос уходит во вторую. Ошибки 400 (неверный запрос) не переключают модель. Если недоступны обе, пользователь видит: «Консультант временно недоступен, оставьте заявку».
+   - Какая модель ответила, пишется в `ai_messages.sources.model`, чтобы на защите было видно, что сработало.
+5. Ответ возвращается вместе с `sources: [{ n, documentId, title, chunkIndex, snippet }]`, UI показывает их под ответом.
+6. Всё пишется в `ai_messages` (channel `site`, user_id пусто).
+7. Защита: rate limit 20 запросов в 10 минут с одного IP, вопрос не длиннее 1000 символов. Чат не имеет доступа ни к одной таблице, кроме `documents` и `document_chunks`.
+
+Демо-документы — вымышленные описания курсов, цены, расписание, правила оплаты и FAQ. Лежат в `packages/db/seed/docs/` и индексируются сидом.
+
+---
+
+## 9. MCP-сервер (бонус)
+
+- `apps/mcp` — MCP-сервер на `@modelcontextprotocol/sdk`, транспорт stdio. Подключается в Claude Desktop или Claude Code.
+- Настройки берёт из окружения клиента: `CRM_API_URL` и `CRM_API_TOKEN`.
+- Токен пользователь создаёт сам на странице `/app/tokens`. Открытый токен показывается **один раз**, в базе хранится только SHA-256 хеш. Есть срок действия и обновление `last_used_at`.
+- Инструменты MCP — те же, что у ассистента (раздел 7). Каждый вызывает REST API с заголовком `Authorization: Bearer`, поэтому роль и скоупинг владельца токена применяются как обычно.
+- Ресурсы: `crm://courses`, `crm://schedule/week`.
+- Запросы логируются в `ai_messages` с channel `mcp`.
+
+---
+
+## 10. Telegram-бот для родителей (бонус)
+
+- Живёт модулем `telegram` в `apps/api` (вебхук `POST /api/telegram/webhook` на Vercel, библиотека grammY).
+- Вебхук проверяет заголовок `X-Telegram-Bot-Api-Secret-Token`.
+- **Привязка:** менеджер на карточке студента добавляет родителя и нажимает «Код для Telegram». Генерируется одноразовый случайный `link_code` из 8 символов. Он действует до первого использования, и его можно перевыпустить (в ER-схеме нет поля для срока действия). Родитель пишет боту `/start <код>`, бот сохраняет `telegram_chat_id` и очищает код.
+- **Команды:** `/schedule` — уроки ребёнка на 7 дней, `/debt` — начислено, оплачено, долг, `/absences` — пропуски за 30 дней, `/help`.
+- **Уведомление о пропуске (по ТЗ):** когда преподаватель сохраняет посещаемость, всем привязанным родителям студентов со статусом `absent` бот сам отправляет сообщение: «Иван Петров пропустил урок "Python-1" 12.01 в 10:00». Отправка идёт после сохранения и не блокирует его. Если отметку поменяли с «не был» на «был», повторно не пишем. Ошибка Telegram не ломает сохранение посещаемости и пишется в лог.
+- Доступ: бот находит `parents` по `chat_id` и показывает данные **только этого** студента. Если `chat_id` не привязан, бот отвечает только инструкцией.
+- Сообщения логируются в `ai_messages` с channel `telegram`, если используется свободный вопрос. В MVP только команды, без LLM.
+
+---
+
+## 11. План тестов
+
+| Уровень | Инструмент | Что проверяем |
+|---|---|---|
+| Unit | Jest (api) | Разбиение на фрагменты; генерация уроков из слотов (границы дат, дни недели, часовой пояс); выбор зачислений для начисления |
+| Интеграционные с БД | Jest + Neon-ветка `test` (или локальный Postgres с pgvector в Docker) | **Долг:** начисления + частичные оплаты → `v_student_balance`; переплата; повторный запуск начислений не дублирует. **Аудитории:** пересечение → 409; стык 10:00–11:00 / 11:00–12:00 проходит; отменённый урок не блокирует; два параллельных insert → один падает с 23P01 → 409. Уникальность посещаемости |
+| Матрица доступа (e2e) | Jest + supertest | Табличный тест: каждая роль × каждый эндпоинт из 6.2 → ожидаемый код 200, 403 или 404. Отдельно: преподаватель не видит чужую группу, студент не видит чужой баланс, неактивный пользователь отклоняется |
+| ИИ | Jest с замоканным LLM | Набор инструментов по роли; ассистент студента и преподавателя не получает `list_debtors` и оплаты; RAG без фрагментов не вызывает модель и честно отвечает; источники возвращаются; при ошибке 503 у `gemini-3.8-flash` ответ приходит от `gemini-3.5-flash-lite`, при 400 переключения нет |
+| Бот | Jest | Отметка `absent` ставит уведомление только родителям этого студента; непривязанный `chat_id` не получает данных |
+| UI smoke | Playwright | Вход под 4 ролями, проход лида по этапам, отметка посещаемости, приём оплаты, конфликт аудитории показывает ошибку |
+| Безопасность | скрипт `pnpm check:secrets` (gitleaks) + pre-commit | В коммите нет секретов; `.env` в `.gitignore` |
+
+CI (GitHub Actions): `lint → typecheck → unit → integration → e2e` на каждый push.
+
+---
+
+## 12. План деплоя (Vercel + Neon)
+
+**Neon:**
+1. Проект Neon `broad-darkness-95850552`, основная ветка `production`. Сервисы описаны кодом в `neon.ts` (Postgres + бакет `uploads`) и применяются командой `neon deploy`, она же кладёт переменные в `.env`. Для разработки и тестов — ветки от `production` через `neon checkout <имя> --create` (по `neon.ts` им ставится срок жизни 7 дней).
+2. Расширения `vector`, `btree_gist`, `pgcrypto` создаются первой миграцией.
+3. Для приложения — pooled connection string (`-pooler`), для миграций — прямая.
+4. Миграции: `pnpm db:migrate` (drizzle-kit) запускается вручную или в CI перед деплоем. Сид: `pnpm db:seed` — 4 демо-пользователя, курсы, аудитории, группы, лиды, оплаты, документы. Всё вымышленное.
+
+**Vercel — два проекта из одного репозитория:**
+1. `crm-school-web` — Root Directory `apps/web`.
+2. `crm-school-api` — Root Directory `apps/api`, Nest как serverless-функция (`api/index.ts` оборачивает Nest-приложение, `vercel.json` с rewrite всех путей).
+3. В web: `rewrites` `/api/:path*` → URL API, поэтому cookie остаётся на домене web.
+4. Переменные окружения задаются в Vercel и никогда не попадают в Git:
+
+```
+DATABASE_URL=            # Neon pooled
+DATABASE_URL_UNPOOLED=   # Neon direct, для миграций
+JWT_SECRET=
+ANTHROPIC_API_KEY=
+GEMINI_API_KEY=          # RAG: ответы и эмбеддинги
+GEMINI_CHAT_MODELS=gemini-3.8-flash,gemini-3.5-flash-lite
+GEMINI_EMBEDDING_MODEL=gemini-embedding-2
+GEMINI_EMBEDDING_DIM=1536
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+APP_TIMEZONE=Asia/Tashkent
+API_URL=                 # для web rewrites
+RAG_MAX_DISTANCE=
+```
+
+5. После деплоя API регистрируется вебхук бота: `pnpm bot:set-webhook`.
+6. Preview-деплои смотрят в Neon-ветку `dev`.
+7. MCP-сервер не деплоится: он запускается локально у пользователя Claude и ходит в прод-API по токену.
+
+**Проверка после деплоя:** вход под 4 демо-ролями, создание урока в занятую аудиторию даёт 409, `/` отвечает в чате с источниками, `/debt` в боте.
+
+---
+
+## 13. Порядок задач агенту
+
+По ТЗ проект строится снизу вверх: сначала основа, потом ИИ, потом бонусы. Одна задача — один промпт, после каждой — проверка и запись в PROMPTS.md.
+
+| # | Задача | Модуль ТЗ | Готово, когда |
+|---|---|---|---|
+| 1 | Каркас монорепо, `.env.example`, `.gitignore`, проверка секретов, CI | — | `pnpm dev` поднимает web и api, `pnpm check:secrets` чист |
+| 2 | Схема БД по ER-схеме, миграции (EXCLUDE, VIEW, pgvector), сид | — | Миграции применены к Neon `dev`, сид создал 4 демо-пользователей |
+| 3 | Вход, роли, guards, скоупинг, тест матрицы доступа | M1 | 4 роли входят, чужие данные → 404 |
+| 4 | Лиды: канбан, этапы, история, конвертация в студента | M2 | Лид проходит 4 этапа и становится студентом |
+| 5 | Курсы, аудитории, группы, шаблон расписания, генерация уроков, конфликт аудиторий | M3 | Конфликт даёт 409, тесты проходят |
+| 6 | Посещаемость | M3 | Преподаватель отмечает только свои группы |
+| 7 | Начисления, оплаты, долг, страница студента | M4 | Тесты долга проходят |
+| 8 | Дашборд админа | M5 | 5 цифр и 4 графика на данных из базы |
+| 9 | Первый деплой на Vercel + Neon `main` | — | Открывается по ссылке, демо-доступы работают |
+| 10 | ИИ-ассистент CRM | M6 | Отвечает по базе, отказывает вне роли |
+| 11 | RAG: загрузка документов, индексация, чат на сайте с источниками и переключением моделей | M7 | Отвечает по документам с источниками, вне темы честно отказывает |
+| 12 | MCP-сервер и токены | M8 | Claude Desktop / Claude Code получают данные по токену |
+| 13 | Telegram-бот: привязка, команды, уведомления о пропусках | M8 | Родитель видит своего ребёнка и получает сообщение о пропуске |
+| 14 | README с демо-доступами, финальная проверка по критериям PRD | — | Все пункты раздела 5 PRD отмечены |
+
+**Готовность к живой задаче на защите** (например, «добавить скидку студенту»): бизнес-правила собраны в сервисах API, расчёт денег — в одном месте (`billing` + `v_student_balance`), на всё есть тесты. Небольшое изменение — это миграция, правка одного сервиса, теста и формы.
+

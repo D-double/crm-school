@@ -1,0 +1,16 @@
+import './env';
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import cookieParser from 'cookie-parser';
+import { AppModule } from './app.module';
+
+/** Общая сборка приложения: для локального запуска, тестов и (позже) Vercel. */
+export async function createApp(): Promise<NestExpressApplication> {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['error', 'warn', 'log'] });
+  app.setGlobalPrefix('api');
+  app.use(cookieParser());
+  app.set('trust proxy', 1);
+  app.enableShutdownHooks();
+  return app;
+}

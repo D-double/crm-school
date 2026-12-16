@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "github": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["scripts/github-mcp.mjs"]
+    }
+  }
+}
