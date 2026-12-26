@@ -10,6 +10,8 @@ import { DbModule } from './db/db.module';
 import { DocumentsController } from './documents/documents.controller';
 import { GroupsController } from './groups/groups.controller';
 import { GroupsService } from './groups/groups.service';
+import { LeadsController } from './leads/leads.controller';
+import { LeadsService } from './leads/leads.service';
 import { LessonsController } from './lessons/lessons.controller';
 import { LessonsService } from './lessons/lessons.service';
 import { RoomsController } from './rooms/rooms.controller';
@@ -29,10 +31,12 @@ import { UsersController } from './users/users.controller';
     RoomsController,
     GroupsController,
     LessonsController,
+    LeadsController,
   ],
   providers: [
     GroupsService,
     LessonsService,
+    LeadsService,
     { provide: APP_FILTER, useClass: PgErrorFilter },
     // Порядок важен: сначала кто вы (AuthGuard), потом что вам можно (RolesGuard)
     { provide: APP_GUARD, useClass: AuthGuard },

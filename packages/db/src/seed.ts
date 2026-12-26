@@ -6,9 +6,9 @@
 import './env';
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from './client';
-import { planLessons } from './lesson-dates';
+import { fromLocal, planLessons } from './lesson-dates';
 import { hashPassword } from './password';
-import { courses, groupStudents, groups, lessons, rooms, scheduleSlots, students, users } from './schema';
+import { courses, groupStudents, groups, leadStatusHistory, leads, lessons, rooms, scheduleSlots, students, users } from './schema';
 
 type Role = 'admin' | 'manager' | 'teacher' | 'student';
 
@@ -148,6 +148,75 @@ async function seedSchedule(db: Db): Promise<number> {
   return created;
 }
 
+const LEAD_STAGES = ['new', 'contacted', 'trial', 'paid'] as const;
+
+/** Лиды: created — дата заявки, каждый следующий этап в истории — через два дня. trial — дата пробного урока. */
+const DEMO_LEADS: Array<{
+  fullName: string;
+  phone: string;
+  source: string;
+  course: string;
+  status: (typeof LEAD_STAGES)[number];
+  created: string;
+  trial?: string;
+  comment?: string;
+  noManager?: boolean;
+}> = [
+  { fullName: 'Глеб Черновиков', phone: '+998 90 000-01-01', source: 'Сайт', course: 'Python для начинающих', status: 'new', created: '2026-12-25', noManager: true },
+  { fullName: 'Зарина Пробникова', phone: '+998 90 000-01-02', source: 'Instagram', course: 'Разговорный английский', status: 'new', created: '2026-12-24' },
+  { fullName: 'Семён Набросков', phone: '+998 90 000-01-03', source: 'Звонок', course: 'Веб-разработка', status: 'new', created: '2026-12-23', noManager: true },
+  { fullName: 'Нигора Заявкина', phone: '+998 90 000-01-04', source: 'Telegram', course: 'Python для начинающих', status: 'contacted', created: '2026-12-20', comment: 'Удобно заниматься вечером.' },
+  { fullName: 'Лев Условный', phone: '+998 90 000-01-05', source: 'Рекомендация', course: 'Веб-разработка', status: 'contacted', created: '2026-12-19', comment: 'Просит перезвонить после праздников.' },
+  { fullName: 'Мадина Эскизова', phone: '+998 90 000-01-06', source: 'Сайт', course: 'Разговорный английский', status: 'contacted', created: '2026-12-18' },
+  { fullName: 'Фёдор Прототипов', phone: '+998 90 000-01-07', source: 'Instagram', course: 'Python для начинающих', status: 'trial', created: '2026-12-16', trial: '2027-01-05T18:00' },
+  { fullName: 'Севара Моделева', phone: '+998 90 000-01-08', source: 'Telegram', course: 'Разговорный английский', status: 'trial', created: '2026-12-15', trial: '2027-01-09T11:00', comment: 'Хочет проверить уровень.' },
+  { fullName: 'Артём Болванкин', phone: '+998 90 000-01-09', source: 'Рекомендация', course: 'Python для начинающих', status: 'paid', created: '2026-12-10', trial: '2026-12-15T18:00' },
+  { fullName: 'Лола Заготовкина', phone: '+998 90 000-01-10', source: 'Сайт', course: 'Веб-разработка', status: 'paid', created: '2026-12-09', trial: '2026-12-14T16:00', comment: 'Оплатила первый месяц.' },
+];
+
+/** Лиды с историей этапов. Лид с таким телефоном уже есть — не трогаем. */
+async function seedLeads(db: Db): Promise<number> {
+  const timeZone = process.env.APP_TIMEZONE || 'Asia/Tashkent';
+  const courseIds = new Map((await db.select().from(courses)).map((c) => [c.name, c.id]));
+  const [manager] = await db.select({ id: users.id }).from(users).where(eq(users.email, 'manager@school.demo'));
+
+  let created = 0;
+  for (const l of DEMO_LEADS) {
+    const found = await db.select({ id: leads.id }).from(leads).where(eq(leads.phone, l.phone));
+    if (found.length > 0) continue;
+    await db.transaction(async (tx) => {
+      const createdAt = fromLocal(l.created, '10:00', timeZone);
+      const [trialDate, trialTime] = l.trial?.split('T') ?? [];
+      const [lead] = await tx
+        .insert(leads)
+        .values({
+          fullName: l.fullName,
+          phone: l.phone,
+          source: l.source,
+          courseId: courseIds.get(l.course)!,
+          managerId: l.noManager ? null : manager.id,
+          status: l.status,
+          trialLessonAt: trialDate ? fromLocal(trialDate, trialTime, timeZone) : null,
+          comment: l.comment,
+          createdAt,
+        })
+        .returning({ id: leads.id });
+      const passed = LEAD_STAGES.slice(0, LEAD_STAGES.indexOf(l.status) + 1);
+      await tx.insert(leadStatusHistory).values(
+        passed.map((toStatus, i) => ({
+          leadId: lead.id,
+          fromStatus: i > 0 ? passed[i - 1] : null,
+          toStatus,
+          changedBy: manager.id,
+          changedAt: new Date(createdAt.getTime() + i * 2 * 86_400_000),
+        })),
+      );
+    });
+    created++;
+  }
+  return created;
+}
+
 async function main() {
   const { db, pool } = createDb(process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL, 1);
 
@@ -180,10 +249,12 @@ async function main() {
   }
 
   const createdGroups = await seedSchedule(db);
+  const createdLeads = await seedLeads(db);
 
   await pool.end();
   console.log(`Сид выполнен: ${DEMO_USERS.length} демо-пользователей (1 админ, 1 менеджер, 2 преподавателя, 5 студентов)`);
   console.log(`Расписание: ${DEMO_COURSES.length} курса, ${DEMO_ROOMS.length} аудитории, ${DEMO_GROUPS.length} группы (новых групп: ${createdGroups})`);
+  console.log(`Лиды: ${DEMO_LEADS.length} (новых: ${createdLeads})`);
 }
 
 main().catch((e) => {

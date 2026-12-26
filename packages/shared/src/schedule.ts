@@ -171,7 +171,8 @@ export interface GroupDto {
   startDate: string;
   endDate: string | null;
   maxStudents: number;
-  studentsCount: number;
+  /** Кто сейчас учится в группе */
+  students: Array<{ id: string; fullName: string }>;
   slots: SlotDto[];
 }
 

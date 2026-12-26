@@ -17,6 +17,10 @@
   --color-warning-soft: #fef3e2;
   --color-danger: #b91c1c;
   --color-danger-soft: #fdecec;
+  --color-stage-new: #84b9f3;
+  --color-stage-contacted: #519ced;
+  --color-stage-trial: #2370cd;
+  --color-stage-paid: #0f4a96;
   --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 

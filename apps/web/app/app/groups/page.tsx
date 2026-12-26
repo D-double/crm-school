@@ -73,7 +73,20 @@ export default async function GroupsPage() {
                   {g.endDate && ` – ${formatDate(g.endDate)}`}
                 </td>
                 <td className="px-4 py-3 text-right tabular-nums">
-                  {g.studentsCount} / {g.maxStudents}
+                  {g.students.length === 0 ? (
+                    `0 / ${g.maxStudents}`
+                  ) : (
+                    <details>
+                      <summary className="cursor-pointer">
+                        {g.students.length} / {g.maxStudents}
+                      </summary>
+                      <ul className="mt-1 text-xs">
+                        {g.students.map((s) => (
+                          <li key={s.id}>{s.fullName}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 </td>
                 <td className="px-4 py-3">
                   <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_CLASS[g.status]}`}>

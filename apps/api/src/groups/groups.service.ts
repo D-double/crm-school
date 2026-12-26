@@ -1,13 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, eq, gt, inArray, lt, ne, notExists, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, ne, notExists, or, sql, type SQL } from 'drizzle-orm';
 import {
   attendance,
   courses,
+  groupStudents,
   groups,
   lessons,
   planLessons,
   rooms,
   scheduleSlots,
+  students,
   toLocal,
   users,
   type Db,
@@ -256,8 +258,6 @@ export class GroupsService {
         startDate: groups.startDate,
         endDate: groups.endDate,
         maxStudents: groups.maxStudents,
-        studentsCount: sql<number>`(select count(*)::int from group_students gs
-          where gs.group_id = ${groups.id} and (gs.left_at is null or gs.left_at > current_date))`,
       })
       .from(groups)
       .innerJoin(courses, eq(courses.id, groups.courseId))
@@ -265,6 +265,17 @@ export class GroupsService {
       .where(and(groupScope(actor), id ? eq(groups.id, id) : undefined))
       .orderBy(asc(groups.name));
     if (rows.length === 0) return [];
+
+    const ids = rows.map((r) => r.id);
+    const today = toLocal(new Date(), timeZone()).date;
+    const members = await this.db
+      .select({ groupId: groupStudents.groupId, id: students.id, fullName: students.fullName })
+      .from(groupStudents)
+      .innerJoin(students, eq(students.id, groupStudents.studentId))
+      .where(
+        and(inArray(groupStudents.groupId, ids), or(isNull(groupStudents.leftAt), gt(groupStudents.leftAt, today))),
+      )
+      .orderBy(asc(students.fullName));
 
     const slots = await this.db
       .select({
@@ -278,11 +289,12 @@ export class GroupsService {
       })
       .from(scheduleSlots)
       .innerJoin(rooms, eq(rooms.id, scheduleSlots.roomId))
-      .where(inArray(scheduleSlots.groupId, rows.map((r) => r.id)))
+      .where(inArray(scheduleSlots.groupId, ids))
       .orderBy(asc(scheduleSlots.weekday), asc(scheduleSlots.startTime));
 
     return rows.map((r) => ({
       ...r,
+      students: members.filter((m) => m.groupId === r.id).map(({ id, fullName }) => ({ id, fullName })),
       slots: slots
         .filter((s) => s.groupId === r.id)
         .map(({ groupId: _, ...s }) => ({ ...s, startTime: s.startTime.slice(0, 5), endTime: s.endTime.slice(0, 5) })),
