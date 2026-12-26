@@ -1,19 +1,39 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './common/auth.guard';
+import { PgErrorFilter } from './common/pg-error.filter';
 import { RolesGuard } from './common/roles.guard';
+import { CoursesController } from './courses/courses.controller';
 import { DbModule } from './db/db.module';
 import { DocumentsController } from './documents/documents.controller';
+import { GroupsController } from './groups/groups.controller';
+import { GroupsService } from './groups/groups.service';
+import { LessonsController } from './lessons/lessons.controller';
+import { LessonsService } from './lessons/lessons.service';
+import { RoomsController } from './rooms/rooms.controller';
 import { StorageModule } from './storage/storage.module';
 import { HealthController } from './health/health.controller';
 import { PaymentsController } from './payments/payments.controller';
+import { UsersController } from './users/users.controller';
 
 @Module({
   imports: [DbModule, StorageModule, AuthModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }])],
-  controllers: [HealthController, PaymentsController, DocumentsController],
+  controllers: [
+    HealthController,
+    PaymentsController,
+    DocumentsController,
+    UsersController,
+    CoursesController,
+    RoomsController,
+    GroupsController,
+    LessonsController,
+  ],
   providers: [
+    GroupsService,
+    LessonsService,
+    { provide: APP_FILTER, useClass: PgErrorFilter },
     // Порядок важен: сначала кто вы (AuthGuard), потом что вам можно (RolesGuard)
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },

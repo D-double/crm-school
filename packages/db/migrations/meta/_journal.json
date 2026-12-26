@@ -22,6 +22,20 @@
       "when": 1797447869195,
       "tag": "0002_constraints_and_views",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798286294498,
+      "tag": "0003_min_lesson_duration",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798286296208,
+      "tag": "0004_room_gap",
+      "breakpoints": true
     }
   ]
 }

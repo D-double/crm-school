@@ -1,0 +1,2 @@
+ALTER TABLE "lessons" ADD CONSTRAINT "lessons_min_duration" CHECK ("lessons"."ends_at" - "lessons"."starts_at" >= interval '30 minutes');--> statement-breakpoint
+ALTER TABLE "schedule_slots" ADD CONSTRAINT "schedule_slots_min_duration" CHECK ("schedule_slots"."end_time" - "schedule_slots"."start_time" >= interval '30 minutes');

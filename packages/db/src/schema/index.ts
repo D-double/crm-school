@@ -180,6 +180,7 @@ export const scheduleSlots = pgTable(
   (t) => [
     check('schedule_slots_weekday_range', sql`${t.weekday} BETWEEN 1 AND 7`),
     check('schedule_slots_time_order', sql`${t.endTime} > ${t.startTime}`),
+    check('schedule_slots_min_duration', sql`${t.endTime} - ${t.startTime} >= interval '30 minutes'`),
   ],
 );
 
@@ -197,7 +198,8 @@ export const lessons = pgTable(
   (t) => [
     index('lessons_group_starts_idx').on(t.groupId, t.startsAt),
     check('lessons_time_order', sql`${t.endsAt} > ${t.startsAt}`),
-    // EXCLUDE по аудитории и времени — в ручной миграции
+    check('lessons_min_duration', sql`${t.endsAt} - ${t.startsAt} >= interval '30 minutes'`),
+    // EXCLUDE по аудитории и времени (lessons_room_no_overlap, lessons_room_gap) — в ручных миграциях
   ],
 );
 

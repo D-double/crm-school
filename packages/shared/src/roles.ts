@@ -29,6 +29,7 @@ export const PAGE_ACCESS: Array<{ prefix: string; roles: readonly Role[]; exact?
   { prefix: '/app/courses', roles: ['admin', 'manager'] },
   { prefix: '/app/rooms', roles: ['admin', 'manager'] },
   { prefix: '/app/groups', roles: ['admin', 'manager', 'teacher'] },
+  { prefix: '/app/groups/new', roles: ['admin'] },
   { prefix: '/app/schedule', roles: ['admin', 'manager', 'teacher'] },
   { prefix: '/app/lessons', roles: ['admin', 'manager', 'teacher'] },
   { prefix: '/app/users', roles: ['admin'] },

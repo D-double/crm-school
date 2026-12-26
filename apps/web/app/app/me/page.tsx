@@ -1,5 +1,10 @@
-import { Placeholder } from '@/components/placeholder';
+import { WeekSchedule } from '@/components/week-schedule';
 
-export default function Page() {
-  return <Placeholder title="Моя учёба" step="Начисления, оплаты, долг" />;
+export default async function MyStudyPage({ searchParams }: { searchParams: Promise<{ week?: string | string[] }> }) {
+  return (
+    <section className="space-y-4">
+      <h1 className="text-2xl font-semibold">Моё расписание</h1>
+      <WeekSchedule apiPath="/me/schedule" pagePath="/app/me" week={(await searchParams).week} />
+    </section>
+  );
 }

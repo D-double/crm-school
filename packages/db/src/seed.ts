@@ -5,9 +5,10 @@
  */
 import './env';
 import { eq } from 'drizzle-orm';
-import { createDb } from './client';
+import { createDb, type Db } from './client';
+import { planLessons } from './lesson-dates';
 import { hashPassword } from './password';
-import { students, users } from './schema';
+import { courses, groupStudents, groups, lessons, rooms, scheduleSlots, students, users } from './schema';
 
 type Role = 'admin' | 'manager' | 'teacher' | 'student';
 
@@ -36,6 +37,115 @@ function passwordFor(role: Role): string {
     throw new Error(`Задайте ${PASSWORD_ENV[role]} в .env (не короче 8 символов)`);
   }
   return value;
+}
+
+const DEMO_COURSES = [
+  { name: 'Python для начинающих', level: 'Начальный', priceMonth: '900000', description: 'Основы программирования на Python.' },
+  { name: 'Веб-разработка', level: 'Средний', priceMonth: '1200000', description: 'HTML, CSS и JavaScript на практике.' },
+  { name: 'Разговорный английский', level: 'B1', priceMonth: '700000', description: 'Живая речь в небольших группах.' },
+];
+
+const DEMO_ROOMS = [
+  { name: '101', capacity: 12 },
+  { name: '102', capacity: 10 },
+  { name: '201', capacity: 16 },
+];
+
+const DEMO_PERIOD = { startDate: '2026-12-07', endDate: '2027-05-30' };
+
+/** Слот: день недели (1 — пн), начало, конец, аудитория. Студенты — номера из email. */
+const DEMO_GROUPS: Array<{
+  name: string;
+  course: string;
+  teacher: string;
+  maxStudents: number;
+  slots: Array<[number, string, string, string]>;
+  students: number[];
+}> = [
+  {
+    name: 'Python-1',
+    course: 'Python для начинающих',
+    teacher: 'teacher1@school.demo',
+    maxStudents: 12,
+    slots: [[1, '10:00', '11:30', '101'], [3, '10:00', '11:30', '101']],
+    students: [1, 2],
+  },
+  {
+    name: 'Python-2',
+    course: 'Python для начинающих',
+    teacher: 'teacher1@school.demo',
+    maxStudents: 10,
+    slots: [[2, '18:00', '19:30', '101'], [4, '18:00', '19:30', '101']],
+    students: [3],
+  },
+  {
+    name: 'Web-1',
+    course: 'Веб-разработка',
+    teacher: 'teacher2@school.demo',
+    maxStudents: 10,
+    slots: [[1, '16:00', '18:00', '102'], [5, '16:00', '18:00', '102']],
+    students: [2, 4],
+  },
+  {
+    name: 'English-1',
+    course: 'Разговорный английский',
+    teacher: 'teacher2@school.demo',
+    maxStudents: 14,
+    slots: [[2, '10:00', '11:00', '201'], [6, '11:00', '12:30', '201']],
+    students: [1, 5],
+  },
+];
+
+/** Курсы, аудитории, группы с уроками. Уже существующие записи не меняются. */
+async function seedSchedule(db: Db): Promise<number> {
+  const timeZone = process.env.APP_TIMEZONE || 'Asia/Tashkent';
+  for (const c of DEMO_COURSES) {
+    const found = await db.select({ id: courses.id }).from(courses).where(eq(courses.name, c.name));
+    if (found.length === 0) await db.insert(courses).values(c);
+  }
+  await db.insert(rooms).values(DEMO_ROOMS).onConflictDoNothing({ target: rooms.name });
+
+  const courseIds = new Map((await db.select().from(courses)).map((c) => [c.name, c.id]));
+  const roomIds = new Map((await db.select().from(rooms)).map((r) => [r.name, r.id]));
+  const userIds = new Map((await db.select({ id: users.id, email: users.email }).from(users)).map((u) => [u.email, u.id]));
+  const studentIds = new Map((await db.select().from(students)).map((s) => [s.userId, s.id]));
+
+  let created = 0;
+  for (const g of DEMO_GROUPS) {
+    const found = await db.select({ id: groups.id }).from(groups).where(eq(groups.name, g.name));
+    if (found.length > 0) continue;
+    await db.transaction(async (tx) => {
+      const [group] = await tx
+        .insert(groups)
+        .values({
+          name: g.name,
+          courseId: courseIds.get(g.course)!,
+          teacherId: userIds.get(g.teacher)!,
+          maxStudents: g.maxStudents,
+          status: 'active',
+          ...DEMO_PERIOD,
+        })
+        .returning({ id: groups.id });
+      const slots = g.slots.map(([weekday, startTime, endTime, room]) => ({
+        weekday,
+        startTime,
+        endTime,
+        roomId: roomIds.get(room)!,
+      }));
+      await tx.insert(scheduleSlots).values(slots.map((s) => ({ ...s, groupId: group.id })));
+      const planned = planLessons(DEMO_PERIOD.startDate, DEMO_PERIOD.endDate, slots, timeZone);
+      await tx.insert(lessons).values(planned.map((l) => ({ ...l, groupId: group.id })));
+      await tx.insert(groupStudents).values(
+        g.students.map((n) => ({
+          groupId: group.id,
+          studentId: studentIds.get(userIds.get(`student${n}@school.demo`)!)!,
+          joinedAt: DEMO_PERIOD.startDate,
+        })),
+      );
+    });
+    created++;
+  }
+  return created;
 }
 
 async function main() {
@@ -69,8 +179,11 @@ async function main() {
     }
   }
 
+  const createdGroups = await seedSchedule(db);
+
   await pool.end();
   console.log(`Сид выполнен: ${DEMO_USERS.length} демо-пользователей (1 админ, 1 менеджер, 2 преподавателя, 5 студентов)`);
+  console.log(`Расписание: ${DEMO_COURSES.length} курса, ${DEMO_ROOMS.length} аудитории, ${DEMO_GROUPS.length} группы (новых групп: ${createdGroups})`);
 }
 
 main().catch((e) => {
