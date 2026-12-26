@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { AttendanceController } from './attendance/attendance.controller';
+import { AttendanceService } from './attendance/attendance.service';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './common/auth.guard';
 import { PgErrorFilter } from './common/pg-error.filter';
@@ -32,11 +34,13 @@ import { UsersController } from './users/users.controller';
     GroupsController,
     LessonsController,
     LeadsController,
+    AttendanceController,
   ],
   providers: [
     GroupsService,
     LessonsService,
     LeadsService,
+    AttendanceService,
     { provide: APP_FILTER, useClass: PgErrorFilter },
     // Порядок важен: сначала кто вы (AuthGuard), потом что вам можно (RolesGuard)
     { provide: APP_GUARD, useClass: AuthGuard },

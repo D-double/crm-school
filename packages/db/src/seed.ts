@@ -4,11 +4,11 @@
  * Повторный запуск безопасен: пользователи обновляются по email.
  */
 import './env';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
 import { createDb, type Db } from './client';
-import { fromLocal, planLessons } from './lesson-dates';
+import { addDays, fromLocal, planLessons, toLocal } from './lesson-dates';
 import { hashPassword } from './password';
-import { courses, groupStudents, groups, leadStatusHistory, leads, lessons, rooms, scheduleSlots, students, users } from './schema';
+import { attendance, courses, groupStudents, groups, leadStatusHistory, leads, lessons, rooms, scheduleSlots, students, users } from './schema';
 
 type Role = 'admin' | 'manager' | 'teacher' | 'student';
 
@@ -217,6 +217,69 @@ async function seedLeads(db: Db): Promise<number> {
   return created;
 }
 
+type Mark = (typeof attendance.$inferInsert)['status'];
+/** Отметки по кругу. У Ивана Образцова 8 уроков за две недели и 2 пропуска — посещаемость 75%. */
+const DEMO_MARKS: Record<string, Mark[]> = {
+  'student1@school.demo': ['present', 'present', 'absent', 'present', 'late', 'present', 'absent', 'present'],
+  'student2@school.demo': ['present', 'late', 'present', 'present', 'excused'],
+  'student3@school.demo': ['present', 'absent', 'present', 'present'],
+  'student4@school.demo': ['present', 'present', 'present', 'late'],
+  'student5@school.demo': ['absent', 'present', 'excused', 'present'],
+};
+
+/** Отметки за последние две недели. Если в демо-группах отметки уже есть — ничего не меняем. */
+async function seedAttendance(db: Db): Promise<number> {
+  const timeZone = process.env.APP_TIMEZONE || 'Asia/Tashkent';
+  const names = DEMO_GROUPS.map((g) => g.name);
+  const existing = await db
+    .select({ id: attendance.id })
+    .from(attendance)
+    .innerJoin(lessons, eq(lessons.id, attendance.lessonId))
+    .innerJoin(groups, eq(groups.id, lessons.groupId))
+    .where(inArray(groups.name, names))
+    .limit(1);
+  if (existing.length > 0) return 0;
+
+  const now = new Date();
+  const from = fromLocal(addDays(toLocal(now, timeZone).date, -13), '00:00', timeZone);
+  const rows = await db
+    .select({
+      email: users.email,
+      studentId: students.id,
+      joinedAt: groupStudents.joinedAt,
+      lessonId: lessons.id,
+      startsAt: lessons.startsAt,
+      endsAt: lessons.endsAt,
+      status: lessons.status,
+      teacherId: groups.teacherId,
+    })
+    .from(lessons)
+    .innerJoin(groups, eq(groups.id, lessons.groupId))
+    .innerJoin(groupStudents, eq(groupStudents.groupId, groups.id))
+    .innerJoin(students, eq(students.id, groupStudents.studentId))
+    .innerJoin(users, eq(users.id, students.userId))
+    .where(and(inArray(groups.name, names), gte(lessons.startsAt, from), lt(lessons.endsAt, now)))
+    .orderBy(asc(lessons.startsAt));
+
+  const seen = new Map<string, number>();
+  const marks: Array<typeof attendance.$inferInsert> = [];
+  for (const r of rows) {
+    const pattern = DEMO_MARKS[r.email];
+    if (!pattern || r.status === 'cancelled' || toLocal(r.startsAt, timeZone).date < r.joinedAt) continue;
+    const n = seen.get(r.email) ?? 0;
+    seen.set(r.email, n + 1);
+    marks.push({
+      lessonId: r.lessonId,
+      studentId: r.studentId,
+      status: pattern[n % pattern.length],
+      markedBy: r.teacherId,
+      markedAt: r.endsAt,
+    });
+  }
+  if (marks.length > 0) await db.insert(attendance).values(marks);
+  return marks.length;
+}
+
 async function main() {
   const { db, pool } = createDb(process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL, 1);
 
@@ -250,11 +313,13 @@ async function main() {
 
   const createdGroups = await seedSchedule(db);
   const createdLeads = await seedLeads(db);
+  const createdMarks = await seedAttendance(db);
 
   await pool.end();
   console.log(`Сид выполнен: ${DEMO_USERS.length} демо-пользователей (1 админ, 1 менеджер, 2 преподавателя, 5 студентов)`);
   console.log(`Расписание: ${DEMO_COURSES.length} курса, ${DEMO_ROOMS.length} аудитории, ${DEMO_GROUPS.length} группы (новых групп: ${createdGroups})`);
   console.log(`Лиды: ${DEMO_LEADS.length} (новых: ${createdLeads})`);
+  console.log(`Посещаемость за две недели: новых отметок ${createdMarks}`);
 }
 
 main().catch((e) => {

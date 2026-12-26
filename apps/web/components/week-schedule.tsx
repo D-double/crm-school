@@ -62,7 +62,7 @@ export async function WeekSchedule({
                   {lessons
                     .filter((l) => l.date === date)
                     .map((l) => (
-                      <Lesson key={l.id} lesson={l} />
+                      <Lesson key={l.id} lesson={l} href={apiPath === '/lessons' ? `/app/lessons/${l.id}` : undefined} />
                     ))}
                 </ul>
               </section>
@@ -74,7 +74,7 @@ export async function WeekSchedule({
   );
 }
 
-function Lesson({ lesson: l }: { lesson: LessonDto }) {
+function Lesson({ lesson: l, href }: { lesson: LessonDto; href?: string }) {
   const cancelled = l.status === 'cancelled';
   return (
     <li className={`rounded-md p-2 ${cancelled ? 'bg-surface-muted text-text-muted' : 'bg-primary-soft'}`}>
@@ -82,7 +82,13 @@ function Lesson({ lesson: l }: { lesson: LessonDto }) {
         <div className="font-medium tabular-nums">
           {l.startTime}–{l.endTime}
         </div>
-        <div className="font-medium">{l.groupName}</div>
+        {href ? (
+          <Link href={href} className="font-medium text-primary hover:underline">
+            {l.groupName}
+          </Link>
+        ) : (
+          <div className="font-medium">{l.groupName}</div>
+        )}
         <div className="text-xs">Ауд. {l.roomName}</div>
         <div className="text-xs text-text-muted">{l.teacherName ?? 'Без преподавателя'}</div>
       </div>

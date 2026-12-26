@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, gte, lt, sql, type SQL } from 'drizzle-orm';
 import { addDays, courses, fromLocal, groups, lessons, rooms, toLocal, users, type Db } from '@crm/db';
 import type { LessonDto, LessonsQuery } from '@crm/shared';
@@ -31,7 +31,25 @@ function lessonScope(actor: AuthUser): SQL | undefined {
 export class LessonsService {
   constructor(@InjectDb() private readonly db: Db) {}
 
-  async list(actor: AuthUser, q: LessonsQuery): Promise<LessonDto[]> {
+  list(actor: AuthUser, q: LessonsQuery): Promise<LessonDto[]> {
+    const tz = timeZone();
+    return this.find(
+      actor,
+      gte(lessons.startsAt, fromLocal(q.from, '00:00', tz)),
+      lt(lessons.startsAt, fromLocal(addDays(q.to, 1), '00:00', tz)),
+      q.groupId ? eq(lessons.groupId, q.groupId) : undefined,
+      q.roomId ? eq(lessons.roomId, q.roomId) : undefined,
+    );
+  }
+
+  /** Чужой урок — 404, как и несуществующий. */
+  async get(actor: AuthUser, id: string): Promise<LessonDto> {
+    const [lesson] = await this.find(actor, eq(lessons.id, id));
+    if (!lesson) throw new NotFoundException('Урок не найден');
+    return lesson;
+  }
+
+  private async find(actor: AuthUser, ...conditions: Array<SQL | undefined>): Promise<LessonDto[]> {
     const tz = timeZone();
     const rows = await this.db
       .select({
@@ -52,15 +70,7 @@ export class LessonsService {
       .innerJoin(courses, eq(courses.id, groups.courseId))
       .innerJoin(rooms, eq(rooms.id, lessons.roomId))
       .leftJoin(users, eq(users.id, groups.teacherId))
-      .where(
-        and(
-          lessonScope(actor),
-          gte(lessons.startsAt, fromLocal(q.from, '00:00', tz)),
-          lt(lessons.startsAt, fromLocal(addDays(q.to, 1), '00:00', tz)),
-          q.groupId ? eq(lessons.groupId, q.groupId) : undefined,
-          q.roomId ? eq(lessons.roomId, q.roomId) : undefined,
-        ),
-      )
+      .where(and(lessonScope(actor), ...conditions))
       .orderBy(asc(lessons.startsAt), asc(rooms.name));
 
     return rows.map((r) => {

@@ -3,3 +3,4 @@ export * from './menu';
 export * from './auth';
 export * from './schedule';
 export * from './leads';
+export * from './attendance';

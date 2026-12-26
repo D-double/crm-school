@@ -90,6 +90,12 @@ export const GroupPatch = z
   .partial();
 export type GroupPatch = z.infer<typeof GroupPatch>;
 
+/** Период отчёта: обе даты включительно, в часовом поясе центра. */
+export const DatePeriod = z
+  .object({ from: isoDate('Укажите начало периода'), to: isoDate('Укажите конец периода') })
+  .refine((q) => q.to >= q.from, 'Конец периода раньше начала')
+  .refine((q) => daysBetween(q.from, q.to) <= 731, 'Период — не больше двух лет');
+
 /** Период запроса расписания, обе даты включительно, в часовом поясе центра. */
 export const LessonsQuery = z
   .object({

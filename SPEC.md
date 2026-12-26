@@ -146,6 +146,7 @@ CRM (`/app/*`, доступна после входа). Меню строитс�
 | `/app/groups` — группы, состав, шаблон расписания | ✅ | 👁 + зачисление | свои 👁 | — |
 | `/app/schedule` — календарь уроков (неделя) | ✅ | 👁 | свои | — |
 | `/app/lessons/[id]` — урок и отметка посещаемости | ✅ | 👁 | свои ✏️ | — |
+| `/app/attendance` — отчёт о посещаемости группы за период. Процент = (был + опоздал) / отмеченные уроки | ✅ | — | — | — |
 | `/app/users` — пользователи, сброс пароля | ✅ | — | — | — |
 | `/app/documents` — документы для RAG, загрузка | ✅ | — | — | — |
 | `/app/tokens` — мои MCP-токены | ✅ | ✅ | ✅ | — |
@@ -252,6 +253,7 @@ A — админ, M — менеджер, T — преподаватель, S �
 | `GET/POST /payments` | ✅ | ✅ | — | — |
 | `DELETE /payments/:id`, `DELETE /charges/:id` | ✅ | — | — | — |
 | `GET /balances`, `GET /balances/debtors` | ✅ | ✅ | — | — |
+| `GET /groups/:id/attendance?from&to` (отчёт: процент и пропуски) | ✅ | — | — | — |
 | `GET /me/schedule`, `GET /me/attendance`, `GET /me/billing` | — | — | — | ✅ |
 | `GET /dashboard/*` | ✅ | — | — | — |
 | `GET/POST/DELETE /documents` (загрузка запускает индексацию) | ✅ | — | — | — |
