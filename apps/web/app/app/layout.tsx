@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
   // Пользователя подтверждает API (сессия + активность), а не только cookie
   const user = await getCurrentUser();
-  if (!user) redirect('/login');
+  if (!user) redirect('/login?expired=1');
 
   return (
     <div className="flex min-h-screen">

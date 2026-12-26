@@ -11,6 +11,13 @@ export async function proxy(request: NextRequest) {
   const role = await readSessionRole(request.cookies.get(SESSION_COOKIE)?.value);
 
   if (pathname === '/login') {
+    // API не признал сессию (пользователь заблокирован или удалён): сбрасываем cookie,
+    // иначе /login и главная роли перенаправляли бы друг на друга бесконечно
+    if (request.nextUrl.searchParams.has('expired')) {
+      const res = NextResponse.next();
+      res.cookies.delete(SESSION_COOKIE);
+      return res;
+    }
     return role ? NextResponse.redirect(new URL(ROLE_HOME[role], request.url)) : NextResponse.next();
   }
 
