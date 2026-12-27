@@ -1,3 +1,4 @@
+/** Флаг --experimental-vm-modules в скрипте test нужен pdf-parse: он подгружает свой модуль через import(). */
 /** Тесты API. Нужна база из DATABASE_URL с применёнными миграциями и сидом. */
 module.exports = {
   testEnvironment: 'node',

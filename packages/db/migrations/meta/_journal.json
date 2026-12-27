@@ -36,6 +36,13 @@
       "when": 1798286296208,
       "tag": "0004_room_gap",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798373443138,
+      "tag": "0005_site_chat_role",
+      "breakpoints": true
     }
   ]
 }

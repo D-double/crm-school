@@ -8,4 +8,6 @@ export interface AuthUser {
   role: Role;
   /** Для роли student — id записи в students */
   studentId?: string;
+  /** Запрос пришёл по MCP-токену */
+  tokenId?: string;
 }

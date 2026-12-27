@@ -1,4 +1,4 @@
-import { ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { FunctionDeclaration } from '@google/genai';
 import { z, type ZodType } from 'zod';
 import { toLocal } from '@crm/db';
@@ -9,7 +9,9 @@ import {
   LEAD_STATUS_LABELS,
   LessonsQuery,
   PAYMENT_METHOD_LABELS,
+  ROOM_GAP_MINUTES,
   attendancePercent,
+  checkSlotTime,
   countAttendance,
   formatMoney,
   formatPeriod,
@@ -33,6 +35,7 @@ import { timeZone } from '../env';
 import { GroupsService } from '../groups/groups.service';
 import { LeadsService } from '../leads/leads.service';
 import { LessonsService } from '../lessons/lessons.service';
+import { RoomsService } from '../rooms/rooms.service';
 
 interface Tool {
   name: string;
@@ -52,10 +55,12 @@ const MAX_ROWS = 50;
 const date = (what: string) => isoDate(`${what}: дата в формате ГГГГ-ММ-ДД`).describe(`${what}, ГГГГ-ММ-ДД`);
 const period = z.object({ from: date('Начало периода, включительно'), to: date('Конец периода, включительно') });
 const group = z.string().min(1).max(200).describe('Название группы, как его назвал пользователь');
+const time = (what: string) =>
+  z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, `${what}: время в формате ЧЧ:ММ`).describe(`${what}, ЧЧ:ММ`);
 const student = z.string().min(1).max(200).describe('Имя и фамилия студента или их часть');
 
 /**
- * Инструменты ассистента: только чтение и только через сервисы API.
+ * Инструменты ассистента и MCP-сервера: только чтение и только через сервисы API.
  * Роль проверяется дважды: модель видит лишь инструменты своей роли, и execute сверяет роль ещё раз.
  * Телефоны и комментарии менеджеров наружу, в Gemini, не отправляются.
  */
@@ -71,6 +76,7 @@ export class AssistantToolsService {
     private readonly attendance: AttendanceService,
     private readonly billing: BillingService,
     private readonly dashboard: DashboardService,
+    private readonly rooms: RoomsService,
   ) {
     this.tools = [
       {
@@ -130,6 +136,58 @@ export class AssistantToolsService {
         },
       },
       {
+        name: 'get_student_attendance',
+        label: 'Смотрю посещаемость студента',
+        description:
+          'Посещаемость одного студента за период: процент, сколько пропусков, все отметки по урокам. ' +
+          'Преподаватель видит только отметки в своих группах.',
+        roles: WITH_GROUPS,
+        schema: period.extend({ student }),
+        run: async (actor, { from, to, student }) => {
+          const { id, fullName, groups } = await this.studentByName(actor, student);
+          const { percent, counts, items } = await this.attendance.forStudent(actor, id, parse(DatePeriod, { from, to }));
+          return {
+            fullName,
+            groups,
+            ...(items.length === 0
+              ? { note: 'За период у студента нет ни одной отметки' }
+              : {
+                  percent,
+                  ...countsView(counts),
+                  marks: limited(items.map((i) => ({ date: i.date, group: i.groupName, mark: ATTENDANCE_LABELS[i.status] }))),
+                }),
+          };
+        },
+      },
+      {
+        name: 'find_free_rooms',
+        label: 'Ищу свободные аудитории',
+        description:
+          `Свободные и занятые аудитории на дату и время. Перерыв ${ROOM_GAP_MINUTES} минут до соседних уроков уже учтён.`,
+        roles: WITH_GROUPS,
+        schema: z.object({ date: date('Дата'), startTime: time('Начало'), endTime: time('Конец') }),
+        run: async (actor, { date, startTime, endTime }) => {
+          const wrong = checkSlotTime(startTime, endTime);
+          if (wrong) throw new BadRequestException(wrong);
+          const all = await this.rooms.availability(date, startTime, endTime);
+          return {
+            date,
+            time: `${startTime}–${endTime}`,
+            free: all.filter((r) => r.lessons.length === 0).map((r) => ({ room: r.name, capacity: r.capacity })),
+            busy: all
+              .filter((r) => r.lessons.length > 0)
+              .map((r) => ({
+                room: r.name,
+                lessons: r.lessons.map((l) => ({
+                  time: `${l.startTime}–${l.endTime}`,
+                  // Чужие группы преподавателю не показываем: для него аудитория просто занята
+                  ...((actor.role !== 'teacher' || l.teacherId === actor.id) && { group: l.groupName }),
+                })),
+              })),
+          };
+        },
+      },
+      {
         name: 'list_leads',
         label: 'Смотрю лиды и пробные уроки',
         description:
@@ -158,17 +216,25 @@ export class AssistantToolsService {
                 within(l.trialLessonAt?.slice(0, 10), a.trialFrom, a.trialTo),
             );
           if (a.trialFrom || a.trialTo) found.sort((x, y) => x.trialLessonAt!.localeCompare(y.trialLessonAt!));
-          return limited(
-            found.map((l) => ({
-              fullName: l.fullName,
-              stage: LEAD_STATUS_LABELS[l.status],
-              course: l.courseName,
-              manager: l.managerName,
-              source: l.source,
-              created: l.created,
-              trialLessonAt: l.trialLessonAt?.replace('T', ' ') ?? null,
-            })),
-          );
+          return {
+            byStage: Object.fromEntries(
+              LEAD_STATUSES.filter((s) => !a.status || s === a.status).map((s) => [
+                LEAD_STATUS_LABELS[s],
+                found.filter((l) => l.status === s).length,
+              ]),
+            ),
+            ...limited(
+              found.map((l) => ({
+                fullName: l.fullName,
+                stage: LEAD_STATUS_LABELS[l.status],
+                course: l.courseName,
+                manager: l.managerName,
+                source: l.source,
+                created: l.created,
+                trialLessonAt: l.trialLessonAt?.replace('T', ' ') ?? null,
+              })),
+            ),
+          };
         },
       },
       {
@@ -198,15 +264,7 @@ export class AssistantToolsService {
         roles: STAFF,
         schema: z.object({ student }),
         run: async (actor, { student }) => {
-          const found = match(await this.studentsOf(actor), student);
-          if (found.length === 0) throw new NotFoundException('Студент с таким именем не найден');
-          if (found.length > 1) {
-            return {
-              error: 'Подходит несколько студентов, уточни у пользователя, кто нужен',
-              ...limited(found.map(({ fullName, groups }) => ({ fullName, groups }))),
-            };
-          }
-          const billing = await this.billing.student(found[0].id);
+          const billing = await this.billing.student((await this.studentByName(actor, student)).id);
           return { fullName: billing.student.fullName, ...billingView(billing) };
         },
       },
@@ -323,18 +381,18 @@ export class AssistantToolsService {
     actor: AuthUser,
     name: string,
     args: unknown,
-  ): Promise<{ ok: boolean; response: Record<string, unknown> }> {
+  ): Promise<{ ok: boolean; status: number; response: Record<string, unknown> }> {
     try {
       const tool = this.tools.find((t) => t.name === name);
       if (!tool || !tool.roles.includes(actor.role)) throw new ForbiddenException('Нет доступа к этим данным');
       const input = parse(tool.schema, args) as { from?: string; to?: string };
       const response = await tool.run(actor, input);
       // Период возвращаем явно: если модель ошиблась в датах, это будет видно в ответе
-      return { ok: true, response: input.from ? { period: { from: input.from, to: input.to }, ...response } : response };
+      return { ok: true, status: 200, response: input.from ? { period: { from: input.from, to: input.to }, ...response } : response };
     } catch (e) {
-      if (e instanceof HttpException) return { ok: false, response: { error: e.message } };
+      if (e instanceof HttpException) return { ok: false, status: e.getStatus(), response: { error: e.message } };
       this.logger.error(`Инструмент ${name}: ${(e as Error).message}`);
-      return { ok: false, response: { error: 'Не удалось получить данные' } };
+      return { ok: false, status: 500, response: { error: 'Не удалось получить данные' } };
     }
   }
 
@@ -353,6 +411,14 @@ export class AssistantToolsService {
         ? `Подходит несколько групп, уточни у пользователя: ${names(found)}`
         : `Группы «${name}» нет среди доступных. Доступные группы: ${names(all)}`,
     );
+  }
+
+  private async studentByName(actor: AuthUser, name: string) {
+    const found = match(await this.studentsOf(actor), name);
+    if (found.length === 1) return found[0];
+    if (found.length === 0) throw new NotFoundException(`Студента «${name}» нет среди доступных`);
+    const names = found.slice(0, MAX_ROWS).map((s) => `${s.fullName} (${s.groups.join(', ') || 'без группы'})`);
+    throw new BadRequestException(`Подходит несколько студентов, нужно уточнить: ${names.join('; ')}`);
   }
 
   private async studentsOf(actor: AuthUser): Promise<Array<{ id: string; fullName: string; groups: string[] }>> {

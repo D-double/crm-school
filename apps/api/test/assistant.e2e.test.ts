@@ -13,7 +13,7 @@ import {
 } from '@crm/db';
 import { ROLES, type AssistantEvent, type Role } from '@crm/shared';
 import { AssistantToolsService } from '../src/assistant/assistant-tools.service';
-import { GeminiService } from '../src/assistant/gemini.service';
+import { GeminiService } from '../src/ai/gemini.service';
 import { createApp } from '../src/create-app';
 
 const RUN = `${Date.now().toString(36)}${process.pid}`;
@@ -144,11 +144,14 @@ afterAll(async () => {
 it('каждая роль получает только свои инструменты', async () => {
   const names = (role: Role) => app.get(AssistantToolsService).declarations(role).map((d) => d.name).sort();
   const staff = [
-    'get_group_attendance', 'get_schedule', 'get_student_billing', 'list_debtors', 'list_groups', 'list_leads', 'list_payments', 'search_students',
+    'find_free_rooms', 'get_group_attendance', 'get_schedule', 'get_student_attendance', 'get_student_billing', 'list_debtors',
+    'list_groups', 'list_leads', 'list_payments', 'search_students',
   ];
   expect(names('manager')).toEqual(staff);
   expect(names('admin')).toEqual([...staff, 'get_dashboard_stats'].sort());
-  expect(names('teacher')).toEqual(['get_group_attendance', 'get_schedule', 'list_groups', 'search_students']);
+  expect(names('teacher')).toEqual([
+    'find_free_rooms', 'get_group_attendance', 'get_schedule', 'get_student_attendance', 'list_groups', 'search_students',
+  ]);
   expect(names('student')).toEqual(['get_my_attendance', 'get_my_billing', 'get_my_schedule']);
   for (const role of ROLES) {
     for (const d of app.get(AssistantToolsService).declarations(role)) {

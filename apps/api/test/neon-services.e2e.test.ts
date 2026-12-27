@@ -4,6 +4,7 @@
  */
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import { GeminiService } from '../src/ai/gemini.service';
 import { createApp } from '../src/create-app';
 
 let app: INestApplication;
@@ -18,6 +19,7 @@ async function login(email: string, password: string) {
 beforeAll(async () => {
   app = await createApp();
   await app.init();
+  jest.spyOn(app.get(GeminiService), 'configured', 'get').mockReturnValue(false); // проверяем хранилище, а не Gemini
   admin = await login('admin@school.demo', process.env.DEMO_ADMIN_PASSWORD!);
   teacher = await login('teacher2@school.demo', process.env.DEMO_TEACHER_PASSWORD!);
 });
@@ -65,5 +67,5 @@ it('неподходящий тип файла отклоняется', async ()
     .set('Cookie', admin)
     .attach('file', Buffer.from('x'), { filename: 'virus.exe' })
     .expect(400);
-  expect(res.body.message).toBe('Допустимы файлы .pdf, .md и .txt');
+  expect(res.body.message).toBe('Допустимы файлы .pdf, .docx, .txt и .md');
 });

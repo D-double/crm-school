@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { addDays, attendance, fromLocal, groupStudents, groups, lessons, students, toLocal, type Db } from '@crm/db';
 import {
   attendancePercent,
@@ -57,6 +57,21 @@ export class AttendanceService {
 
   async mine(actor: AuthUser): Promise<MyAttendanceDto> {
     if (!actor.studentId) return { percent: null, counts: countAttendance([]), items: [] };
+    return this.marksOf(actor.studentId);
+  }
+
+  /** Отметки одного студента за период. Преподаватель видит только отметки в своих группах. */
+  forStudent(actor: AuthUser, studentId: string, { from, to }: AttendanceReportQuery): Promise<MyAttendanceDto> {
+    const tz = timeZone();
+    return this.marksOf(
+      studentId,
+      gte(lessons.startsAt, fromLocal(from, '00:00', tz)),
+      lt(lessons.startsAt, fromLocal(addDays(to, 1), '00:00', tz)),
+      actor.role === 'admin' || actor.role === 'manager' ? undefined : eq(groups.teacherId, actor.id),
+    );
+  }
+
+  private async marksOf(studentId: string, ...conditions: Array<SQL | undefined>): Promise<MyAttendanceDto> {
     const rows = await this.db
       .select({
         lessonId: lessons.id,
@@ -67,7 +82,7 @@ export class AttendanceService {
       .from(attendance)
       .innerJoin(lessons, eq(lessons.id, attendance.lessonId))
       .innerJoin(groups, eq(groups.id, lessons.groupId))
-      .where(and(eq(attendance.studentId, actor.studentId), ne(lessons.status, 'cancelled')))
+      .where(and(eq(attendance.studentId, studentId), ne(lessons.status, 'cancelled'), ...conditions))
       .orderBy(desc(lessons.startsAt));
     const counts = countAttendance(rows.map((r) => r.status));
     return {

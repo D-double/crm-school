@@ -11,6 +11,7 @@ export const MENU: Array<{ href: string; label: string }> = [
   { href: '/app/attendance', label: 'Посещаемость' },
   { href: '/app/users', label: 'Пользователи' },
   { href: '/app/documents', label: 'Документы' },
+  { href: '/app/settings', label: 'Настройки' },
   { href: '/app/me', label: 'Моя учёба' },
 ];
 

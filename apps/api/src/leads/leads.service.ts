@@ -14,6 +14,7 @@ import {
   users,
   type Db,
 } from '@crm/db';
+import { SITE_LEAD_SOURCE } from '@crm/shared';
 import type {
   ConvertLeadInput,
   ConvertedLeadDto,
@@ -22,6 +23,7 @@ import type {
   LeadInput,
   LeadPatch,
   LeadStatus,
+  SiteLeadInput,
 } from '@crm/shared';
 import type { AuthUser } from '../common/auth-user';
 import { InjectDb } from '../db/db.module';
@@ -54,16 +56,13 @@ export class LeadsService {
   /** Новый лид. Если ответственный не указан, а создаёт менеджер — ответственным становится он. */
   async create(actor: AuthUser, input: LeadInput): Promise<LeadDto> {
     const managerId = input.managerId === undefined && actor.role === 'manager' ? actor.id : input.managerId;
-    const id = await this.db.transaction(async (tx) => {
-      await this.checkRefs(tx, { courseId: input.courseId, managerId });
-      const [lead] = await tx
-        .insert(leads)
-        .values({ ...this.toRow(input), fullName: input.fullName, managerId })
-        .returning({ id: leads.id });
-      await tx.insert(leadStatusHistory).values({ leadId: lead.id, toStatus: 'new', changedBy: actor.id });
-      return lead.id;
-    });
-    return this.get(id);
+    return this.get(await this.insert({ ...input, managerId }, actor.id));
+  }
+
+  /** Заявка с сайта: лид без ответственного, автора в истории нет. */
+  async createFromSite({ fullName, phone, courseId, question }: SiteLeadInput): Promise<void> {
+    const comment = question ? `Вопрос с сайта: ${question}` : null;
+    await this.insert({ fullName, phone, courseId, comment, source: SITE_LEAD_SOURCE }, null);
   }
 
   async update(id: string, patch: LeadPatch): Promise<LeadDto> {
@@ -161,6 +160,19 @@ export class LeadsService {
   }
 
   // ---------- внутреннее ----------
+
+  /** Лид на этапе «новый» и первая запись в истории — одной транзакцией. */
+  private insert(input: LeadInput, changedBy: string | null): Promise<string> {
+    return this.db.transaction(async (tx) => {
+      await this.checkRefs(tx, input);
+      const [lead] = await tx
+        .insert(leads)
+        .values({ ...this.toRow(input), fullName: input.fullName })
+        .returning({ id: leads.id });
+      await tx.insert(leadStatusHistory).values({ leadId: lead.id, toStatus: 'new', changedBy });
+      return lead.id;
+    });
+  }
 
   private toRow({ trialLessonAt, ...rest }: LeadPatch) {
     if (trialLessonAt === undefined) return rest;

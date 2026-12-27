@@ -10,7 +10,7 @@ export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
   paid: 'Оплатил',
 };
 /** Подсказки для поля «Источник»; можно ввести и свой. */
-export const LEAD_SOURCES = ['Сайт', 'Instagram', 'Telegram', 'Рекомендация', 'Звонок'];
+export const LEAD_SOURCES = ['Сайт', 'Чат на сайте', 'Instagram', 'Telegram', 'Рекомендация', 'Звонок'];
 export const MIN_PASSWORD_LENGTH = 8;
 
 const optionalText = (max: number, message: string) =>

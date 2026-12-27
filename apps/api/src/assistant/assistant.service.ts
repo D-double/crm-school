@@ -10,10 +10,10 @@ import {
 import { and, desc, eq, isNull, ne, or } from 'drizzle-orm';
 import { aiMessages, type Db } from '@crm/db';
 import type { AssistantEvent, AssistantInput } from '@crm/shared';
+import { GeminiService, TRY_NEXT_STATUSES } from '../ai/gemini.service';
 import type { AuthUser } from '../common/auth-user';
 import { InjectDb } from '../db/db.module';
 import { AssistantToolsService } from './assistant-tools.service';
-import { GeminiService } from './gemini.service';
 import { systemPrompt } from './system-prompt';
 
 const MAX_TOOL_CALLS = 6;
@@ -22,8 +22,6 @@ const MAX_OUTPUT_TOKENS = 4096;
 const HISTORY_MESSAGES = 10;
 /** Сколько ждать очередной кусок ответа, прежде чем считать модель недоступной. */
 const SILENCE_MS = 15_000;
-/** Модели нет, лимит исчерпан или сбой у Google — пробуем следующую. Остальные ошибки она не исправит. */
-const TRY_NEXT_STATUSES = [404, 408, 429, 500, 502, 503, 504];
 
 const UNAVAILABLE = 'Ассистент временно недоступен. Попробуйте ещё раз через минуту.';
 const NO_ANSWER = 'Не получилось составить ответ. Попробуйте спросить по-другому.';

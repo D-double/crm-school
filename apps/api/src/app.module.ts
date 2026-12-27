@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { GeminiService } from './ai/gemini.service';
 import { AssistantController } from './assistant/assistant.controller';
 import { AssistantService } from './assistant/assistant.service';
 import { AssistantToolsService } from './assistant/assistant-tools.service';
-import { GeminiService } from './assistant/gemini.service';
 import { AttendanceController } from './attendance/attendance.controller';
 import { AttendanceService } from './attendance/attendance.service';
 import { AuthModule } from './auth/auth.module';
@@ -15,18 +15,26 @@ import { CoursesController } from './courses/courses.controller';
 import { DashboardController } from './dashboard/dashboard.controller';
 import { DashboardService } from './dashboard/dashboard.service';
 import { DbModule } from './db/db.module';
+import { SiteDb } from './db/site-db';
 import { DocumentsController } from './documents/documents.controller';
+import { DocumentsService } from './documents/documents.service';
 import { GroupsController } from './groups/groups.controller';
 import { GroupsService } from './groups/groups.service';
 import { LeadsController } from './leads/leads.controller';
 import { LeadsService } from './leads/leads.service';
 import { LessonsController } from './lessons/lessons.controller';
 import { LessonsService } from './lessons/lessons.service';
+import { McpController } from './mcp/mcp.controller';
 import { RoomsController } from './rooms/rooms.controller';
+import { RoomsService } from './rooms/rooms.service';
+import { SiteChatService } from './site/site-chat.service';
+import { SiteController } from './site/site.controller';
 import { StorageModule } from './storage/storage.module';
 import { HealthController } from './health/health.controller';
 import { BillingController } from './billing/billing.controller';
 import { BillingService } from './billing/billing.service';
+import { TokensController } from './tokens/tokens.controller';
+import { TokensService } from './tokens/tokens.service';
 import { UsersController } from './users/users.controller';
 
 @Module({
@@ -44,6 +52,9 @@ import { UsersController } from './users/users.controller';
     LeadsController,
     AttendanceController,
     AssistantController,
+    SiteController,
+    TokensController,
+    McpController,
   ],
   providers: [
     GroupsService,
@@ -55,6 +66,11 @@ import { UsersController } from './users/users.controller';
     GeminiService,
     AssistantToolsService,
     AssistantService,
+    DocumentsService,
+    RoomsService,
+    TokensService,
+    SiteDb,
+    SiteChatService,
     { provide: APP_FILTER, useClass: PgErrorFilter },
     // Порядок важен: сначала кто вы (AuthGuard), потом что вам можно (RolesGuard)
     { provide: APP_GUARD, useClass: AuthGuard },

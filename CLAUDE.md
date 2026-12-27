@@ -49,9 +49,8 @@ CRM для учебного центра: лиды, студенты, курсы
 
 ```
 apps/
-  web/        Next.js: CRM-интерфейс + публичный сайт с чатом
+  web/        Next.js: CRM-интерфейс, публичный сайт с чатом, MCP-сервер (`/mcp`)
   api/        Nest.js: REST API, авторизация, роли, ИИ, Telegram-бот (модуль-вебхук)
-  mcp/        MCP-сервер (бонус)
 packages/
   db/         Drizzle-схема, миграции, сиды с вымышленными данными
   shared/     Общие типы, роли, константы
@@ -74,6 +73,7 @@ cp .env.example .env      # заполнить JWT_SECRET, DEMO_*_PASSWORD
 neon deploy               # Neon: сервисы из neon.ts + DATABASE_URL*, AWS_* в .env
 pnpm db:migrate           # миграции из packages/db/migrations
 pnpm db:seed              # демо-пользователи (пароли из .env)
+pnpm docs:seed            # демо-документы для чата на сайте (при запущенном API)
 pnpm dev                  # web: http://localhost:3000, api: http://localhost:4000/api
 pnpm test                 # тесты API (нужна база с миграциями и сидом)
 ```
@@ -81,6 +81,8 @@ pnpm test                 # тесты API (нужна база с миграц�
 - Neon-проект привязан файлом `.neon` (в Git не попадает), сервисы объявлены в `neon.ts`: Postgres и бакет `uploads` (Object Storage). Перед работой с Neon читать установленные skills `neon-postgres` и `neon-object-storage`.
 - База: драйвер `pg` + `attachDatabasePool` (так Neon рекомендует для Vercel), pooled `DATABASE_URL` для приложения, `DATABASE_URL_UNPOOLED` для миграций. Файлы: `StorageService` в `apps/api/src/storage` (AWS S3 SDK, `forcePathStyle: true`), в базе хранится только ключ объекта.
 - Схема — `packages/db/src/schema/index.ts`. После её изменения: `pnpm db:generate`. EXCLUDE, VIEW и расширения — только ручными SQL-миграциями (`drizzle-kit generate --custom`).
+- Чат на сайте ходит в базу только через `SiteDb` (роль Postgres `site_chat`, миграция 0005). Обычный `InjectDb` ему не давать и прав этой роли не добавлять.
+- MCP-сервер — `apps/web/app/mcp`, подключение описано в README.md. MCP-токен пускает только к эндпоинтам с `@TokenAccess()` (`apps/api/src/mcp`); на обычные эндпоинты эту пометку не ставить.
 - Доступ к страницам по ролям — одна таблица `PAGE_ACCESS` в `packages/shared/src/roles.ts`. Доступ к API — `@Roles(...)` на каждом эндпоинте. Эндпоинт без `@Roles` закрыт для всех (запрет по умолчанию), публичные помечаются `@Public()`.
 - Демо-логины: `admin@school.demo`, `manager@school.demo`, `teacher1@school.demo`, `teacher2@school.demo`, `student1..5@school.demo`. Пароли — только в `.env`.
 
