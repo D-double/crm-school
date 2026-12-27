@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { eq, inArray, like } from 'drizzle-orm';
 import request from 'supertest';
 import { createDb, hashPassword, students, users } from '@crm/db';
+import { isDemoAccount } from '@crm/shared';
 import { createApp } from '../src/create-app';
 
 const RUN = `${Date.now().toString(36)}${process.pid}`;
@@ -97,6 +98,22 @@ it('имя студента меняется и в его карточке', asy
   await call('patch', `/users/${u.id}`).send({ fullName: `Новое имя ${RUN}` }).expect(200);
   const [card] = await db.select().from(students).where(eq(students.userId, u.id));
   expect(card.fullName).toBe(`Новое имя ${RUN}`);
+});
+
+it('демо-аккаунты из README защищены от блокировки и сброса пароля', async () => {
+  const demo = ((await call('get', '/users?all=true').expect(200)).body as Array<{ id: string; email: string }>).filter((u) =>
+    isDemoAccount(u.email),
+  );
+  expect(demo).toHaveLength(9);
+  const hashes = () =>
+    db.select({ id: users.id, hash: users.passwordHash, isActive: users.isActive }).from(users)
+      .where(inArray(users.id, demo.map((u) => u.id))).orderBy(users.id);
+  const before = await hashes();
+  for (const { id } of demo) {
+    await call('patch', `/users/${id}`).send({ isActive: false }).expect(403);
+    await call('post', `/users/${id}/reset-password`).send({ password: `взлом-${RUN}` }).expect(403);
+  }
+  expect(await hashes()).toEqual(before);
 });
 
 it('сброс пароля: старый не подходит, новый подходит', async () => {

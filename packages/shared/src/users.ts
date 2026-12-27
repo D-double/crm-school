@@ -27,6 +27,13 @@ export type UserPatch = z.infer<typeof UserPatch>;
 
 export const ResetPasswordInput = z.object({ password: ConvertLeadInput.shape.password });
 
+/**
+ * Демо-аккаунты из сида (packages/db/src/seed.ts). Их пароли опубликованы в README, поэтому войти админом может
+ * любой посетитель: сменить этим аккаунтам пароль или заблокировать их через API нельзя, иначе он закроет вход всем.
+ */
+export const isDemoAccount = (email: string) =>
+  /^(admin|manager|teacher[12]|student[1-5])@school\.demo$/i.test(email);
+
 export interface UserDto {
   id: string;
   fullName: string;

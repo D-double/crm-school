@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { MIN_PASSWORD_LENGTH, ROLES, ROLE_LABELS, STAFF_ROLES, type Role, type UserDto } from '@crm/shared';
+import { MIN_PASSWORD_LENGTH, ROLES, ROLE_LABELS, STAFF_ROLES, isDemoAccount, type Role, type UserDto } from '@crm/shared';
 import { cardClass, headClass } from '@/components/billing';
 import {
   ActiveBadge,
@@ -27,6 +27,9 @@ export function UsersClient({ users, meId }: { users: UserDto[]; meId: string })
   const [issued, setIssued] = useState<{ email: string; password: string } | null>(null);
   const visible = users.filter((u) => !role || u.role === role);
 
+  // Заблокированный демо-аккаунт можно вернуть, заблокировать активный — нет: то же проверяет API
+  const canBlock = (u: UserDto) => u.id !== meId && !(u.isActive && isDemoAccount(u.email));
+
   const close = () => {
     setOpen(null);
     setIssued(null);
@@ -43,7 +46,7 @@ export function UsersClient({ users, meId }: { users: UserDto[]; meId: string })
     await api(`/users/${user.id}`, 'PATCH', {
       fullName: data.get('fullName'),
       phone: data.get('phone'),
-      ...(user.id !== meId && { isActive: data.has('isActive') }),
+      ...(canBlock(user) && { isActive: data.has('isActive') }),
     });
     router.refresh();
     close();
@@ -78,7 +81,7 @@ export function UsersClient({ users, meId }: { users: UserDto[]; meId: string })
           </button>
         </div>
       </div>
-      <p className="text-text-muted">Студенты появляются здесь сами, когда лид становится студентом.</p>
+      <p className="text-text-muted">Студенты появляются здесь сами, когда лид становится студентом. Демо-аккаунты нельзя заблокировать или сменить им пароль.</p>
       <div className={cardClass}>
         <table className="w-full">
           <thead className={headClass}>
@@ -119,8 +122,10 @@ export function UsersClient({ users, meId }: { users: UserDto[]; meId: string })
                   <button
                     type="button"
                     onClick={() => setOpen({ mode: 'password', user: u })}
+                    disabled={isDemoAccount(u.email)}
+                    title={isDemoAccount(u.email) ? 'Пароль демо-аккаунта сменить нельзя' : undefined}
                     aria-label={`Сбросить пароль: ${u.fullName}`}
-                    className="ml-4 text-primary hover:underline"
+                    className="ml-4 text-primary hover:underline disabled:text-text-muted disabled:no-underline"
                   >
                     Сбросить пароль
                   </button>
@@ -160,10 +165,12 @@ export function UsersClient({ users, meId }: { users: UserDto[]; meId: string })
                 <input name="fullName" required maxLength={200} defaultValue={open.user.fullName} className={inputClass} />
               </Field>
               <PhoneField value={open.user.phone} />
-              {open.user.id === meId ? (
-                <p className="text-text-muted">Заблокировать самого себя нельзя.</p>
-              ) : (
+              {canBlock(open.user) ? (
                 <ActiveField label="Активен: может входить в CRM" defaultChecked={open.user.isActive} />
+              ) : (
+                <p className="text-text-muted">
+                  {open.user.id === meId ? 'Заблокировать самого себя нельзя.' : 'Демо-аккаунт заблокировать нельзя.'}
+                </p>
               )}
             </PanelForm>
           ) : (

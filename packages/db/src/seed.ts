@@ -14,6 +14,7 @@ import { attendance, courses, groupStudents, groups, leadStatusHistory, leads, l
 type Role = 'admin' | 'manager' | 'teacher' | 'student';
 
 const DEMO_USERS: Array<{ email: string; fullName: string; phone: string; role: Role; birthDate?: string }> = [
+  // Новый аккаунт добавьте и в isDemoAccount (packages/shared/src/users.ts)
   { email: 'admin@school.demo', fullName: 'Алиса Демидова', phone: '+998 90 000-00-01', role: 'admin' },
   { email: 'manager@school.demo', fullName: 'Марат Вымыслов', phone: '+998 90 000-00-02', role: 'manager' },
   { email: 'teacher1@school.demo', fullName: 'Тимур Примеров', phone: '+998 90 000-00-03', role: 'teacher' },

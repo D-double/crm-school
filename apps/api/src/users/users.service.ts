@@ -1,7 +1,7 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { hashPassword, students, users, type Db } from '@crm/db';
-import type { Role, UserDto, UserInput, UserPatch } from '@crm/shared';
+import { isDemoAccount, type Role, type UserDto, type UserInput, type UserPatch } from '@crm/shared';
 import type { AuthUser } from '../common/auth-user';
 import { InjectDb } from '../db/db.module';
 
@@ -39,6 +39,7 @@ export class UsersService {
   async update(actor: AuthUser, id: string, input: UserPatch): Promise<UserDto> {
     // Иначе в системе может не остаться ни одного админа
     if (input.isActive === false && id === actor.id) throw new BadRequestException('Нельзя заблокировать самого себя');
+    if (input.isActive === false) await this.protectDemo(id);
     return this.db.transaction(async (tx) => {
       const [row] = Object.keys(input).length
         ? await tx.update(users).set(input).where(eq(users.id, id)).returning(FIELDS)
@@ -54,9 +55,17 @@ export class UsersService {
   }
 
   async resetPassword(id: string, password: string): Promise<{ ok: true }> {
+    await this.protectDemo(id);
     const passwordHash = await hashPassword(password);
     const rows = await this.db.update(users).set({ passwordHash }).where(eq(users.id, id)).returning({ id: users.id });
     if (rows.length === 0) throw new NotFoundException('Пользователь не найден');
     return { ok: true };
+  }
+
+  private async protectDemo(id: string): Promise<void> {
+    const [user] = await this.db.select({ email: users.email }).from(users).where(eq(users.id, id));
+    if (user && isDemoAccount(user.email)) {
+      throw new ForbiddenException('Это демо-аккаунт из README: заблокировать его или сменить ему пароль нельзя');
+    }
   }
 }
