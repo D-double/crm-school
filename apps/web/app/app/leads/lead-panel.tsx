@@ -14,6 +14,7 @@ import {
   type LeadHistoryDto,
 } from '@crm/shared';
 import { api } from '@/lib/api-client';
+import { generatePassword } from '@/lib/password';
 import { formatDateTime, type ManagerOption } from './leads-board';
 
 const inputClass = 'h-9 w-full rounded-md border border-border bg-surface px-3';
@@ -355,12 +356,6 @@ function History({ leadId }: { leadId: string }) {
       </ol>
     </section>
   );
-}
-
-/** Случайный пароль без похожих символов (0/O, 1/l/I). */
-function generatePassword(): string {
-  const alphabet = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from(crypto.getRandomValues(new Uint32Array(12)), (n) => alphabet[n % alphabet.length]).join('');
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {

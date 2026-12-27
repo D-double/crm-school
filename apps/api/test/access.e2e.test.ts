@@ -62,6 +62,9 @@ const ACCESS: Record<string, string> = {
   'PUT /lessons/:id/attendance': 'AT',
 
   'GET /users': 'A',
+  'POST /users': 'A',
+  'PATCH /users/:id': 'A',
+  'POST /users/:id/reset-password': 'A',
   'GET /dashboard': 'A',
   'GET /documents': 'A',
   'POST /documents': 'A',

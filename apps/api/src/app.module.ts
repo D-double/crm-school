@@ -41,6 +41,7 @@ import { TelegramService } from './telegram/telegram.service';
 import { TokensController } from './tokens/tokens.controller';
 import { TokensService } from './tokens/tokens.service';
 import { UsersController } from './users/users.controller';
+import { UsersService } from './users/users.service';
 
 @Module({
   imports: [DbModule, StorageModule, AuthModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }])],
@@ -78,6 +79,7 @@ import { UsersController } from './users/users.controller';
     RoomsService,
     TokensService,
     ParentsService,
+    UsersService,
     TelegramService,
     SiteDb,
     SiteChatService,

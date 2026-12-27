@@ -7,6 +7,8 @@ export const MENU: Array<{ href: string; label: string }> = [
   { href: '/app/students', label: 'Студенты' },
   { href: '/app/payments', label: 'Оплаты' },
   { href: '/app/groups', label: 'Группы' },
+  { href: '/app/courses', label: 'Курсы' },
+  { href: '/app/rooms', label: 'Аудитории' },
   { href: '/app/schedule', label: 'Расписание' },
   { href: '/app/attendance', label: 'Посещаемость' },
   { href: '/app/users', label: 'Пользователи' },

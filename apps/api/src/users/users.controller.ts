@@ -1,22 +1,35 @@
-import { Controller, Get, Query } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
-import { users, type Db } from '@crm/db';
-import { isRole } from '@crm/shared';
-import { Roles } from '../common/decorators';
-import { InjectDb } from '../db/db.module';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ResetPasswordInput, UserInput, UserPatch, isRole } from '@crm/shared';
+import type { AuthUser } from '../common/auth-user';
+import { CurrentUser, Roles } from '../common/decorators';
+import { parse } from '../common/parse';
+import { UsersService } from './users.service';
 
-/** Активные пользователи, только для админа. Нужны для выбора преподавателя группы. */
+/** Учётные записи: только для админа (SPEC.md, 6.2). */
 @Controller('users')
 @Roles('admin')
 export class UsersController {
-  constructor(@InjectDb() private readonly db: Db) {}
+  constructor(private readonly users: UsersService) {}
 
+  /** По умолчанию — только активные: так их выбирают в формах. ?all=true — вместе с заблокированными. */
   @Get()
-  list(@Query('role') role?: string) {
-    return this.db
-      .select({ id: users.id, fullName: users.fullName, email: users.email, role: users.role })
-      .from(users)
-      .where(and(eq(users.isActive, true), isRole(role) ? eq(users.role, role) : undefined))
-      .orderBy(asc(users.fullName));
+  list(@Query('role') role?: string, @Query('all') all?: string) {
+    return this.users.list({ role: isRole(role) ? role : undefined, withInactive: all === 'true' });
+  }
+
+  @Post()
+  create(@Body() body: unknown) {
+    return this.users.create(parse(UserInput, body));
+  }
+
+  @Patch(':id')
+  update(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.users.update(user, id, parse(UserPatch, body));
+  }
+
+  @HttpCode(200)
+  @Post(':id/reset-password')
+  resetPassword(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.users.resetPassword(id, parse(ResetPasswordInput, body).password);
   }
 }
