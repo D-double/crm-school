@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationShutdown } from '@nestjs/common';
-import { and, asc, desc, eq, exists, gt, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, lt, lte, sql, type SQL } from 'drizzle-orm';
 import {
+  addDays,
   chargeMonths,
   charges,
   courses,
@@ -14,6 +15,7 @@ import {
   users,
   type Db,
 } from '@crm/db';
+import { sumMoney } from '@crm/shared';
 import type {
   BalancesQuery,
   ChargeDto,
@@ -87,29 +89,27 @@ export class BillingService implements OnApplicationShutdown {
     return (await this.findPayments(eq(payments.id, row.id)))[0];
   }
 
-  // ---------- долг: только из v_student_balance ----------
+  // ---------- долг: v_student_balance, на прошлую дату — та же формула с отсечкой ----------
 
-  balances({ groupId }: BalancesQuery): Promise<StudentBalanceDto[]> {
-    return this.findBalances(this.inGroup(groupId), asc(students.fullName));
+  balances({ groupId, date }: BalancesQuery): Promise<StudentBalanceDto[]> {
+    return this.findBalances(this.balanceOn(date), this.inGroup(groupId), asc(students.fullName));
   }
 
   /** Должники, самый большой долг сверху. */
-  async debtors({ groupId }: BalancesQuery): Promise<DebtorsDto> {
-    const where = and(gt(studentBalance.debt, '0'), this.inGroup(groupId));
-    const [items, [total]] = await Promise.all([
-      this.findBalances(where, desc(studentBalance.debt), asc(students.fullName)),
-      this.db
-        .select({ debt: sql<string>`coalesce(sum(${studentBalance.debt}), 0)::text` })
-        .from(studentBalance)
-        .innerJoin(students, eq(students.id, studentBalance.studentId))
-        .where(where),
-    ]);
-    return { totalDebt: total.debt, items };
+  async debtors({ groupId, date }: BalancesQuery): Promise<DebtorsDto> {
+    const balance = this.balanceOn(date);
+    const items = await this.findBalances(
+      balance,
+      and(sql`${balance.debt} > 0`, this.inGroup(groupId)),
+      desc(balance.debt),
+      asc(students.fullName),
+    );
+    return { totalDebt: sumMoney(items.map((s) => s.debt)), items };
   }
 
   async student(id: string): Promise<StudentBillingDto> {
     const [[row], chargeRows, paymentRows] = await Promise.all([
-      this.findBalances(eq(students.id, id)),
+      this.findBalances(this.balanceOn(), eq(students.id, id)),
       this.findCharges(id),
       this.findPayments(eq(payments.studentId, id)),
     ]);
@@ -147,7 +147,40 @@ export class BillingService implements OnApplicationShutdown {
     );
   }
 
-  private findBalances(where: SQL | undefined, ...order: SQL[]): Promise<StudentBalanceDto[]> {
+  /**
+   * Начислено, оплачено и долг каждого студента. На сегодня — представление v_student_balance.
+   * На прошлую дату — та же формула, но только начисления за месяцы и оплаты по эту дату включительно.
+   */
+  private balanceOn(date?: string) {
+    if (!date || date >= today()) return this.db.select().from(studentBalance).as('balance');
+    const charged = this.db
+      .select({ studentId: groupStudents.studentId, sum: sql<string>`sum(${charges.amount})`.as('charged_sum') })
+      .from(charges)
+      .innerJoin(groupStudents, eq(groupStudents.id, charges.enrollmentId))
+      .where(lte(charges.period, date))
+      .groupBy(groupStudents.studentId)
+      .as('charged_on');
+    const paid = this.db
+      .select({ studentId: payments.studentId, sum: sql<string>`sum(${payments.amount})`.as('paid_sum') })
+      .from(payments)
+      .where(lt(payments.paidAt, fromLocal(addDays(date, 1), '00:00', timeZone())))
+      .groupBy(payments.studentId)
+      .as('paid_on');
+    const zero = (v: SQL.Aliased<string>) => sql`coalesce(${v}, 0)`;
+    return this.db
+      .select({
+        studentId: sql<string>`${students.id}`.as('student_id'),
+        charged: sql<string>`${zero(charged.sum)}::numeric(12,2)`.as('charged'),
+        paid: sql<string>`${zero(paid.sum)}::numeric(12,2)`.as('paid'),
+        debt: sql<string>`(${zero(charged.sum)} - ${zero(paid.sum)})::numeric(12,2)`.as('debt'),
+      })
+      .from(students)
+      .leftJoin(charged, eq(charged.studentId, students.id))
+      .leftJoin(paid, eq(paid.studentId, students.id))
+      .as('balance');
+  }
+
+  private findBalances(balance: ReturnType<BillingService['balanceOn']>, where: SQL | undefined, ...order: SQL[]): Promise<StudentBalanceDto[]> {
     return this.db
       .select({
         studentId: students.id,
@@ -155,14 +188,14 @@ export class BillingService implements OnApplicationShutdown {
         phone: students.phone,
         groups: sql<string[]>`array(
           select g.name from group_students gs join groups g on g.id = gs.group_id
-          where gs.student_id = ${studentBalance.studentId} order by g.name
+          where gs.student_id = ${students.id} order by g.name
         )`,
-        charged: studentBalance.charged,
-        paid: studentBalance.paid,
-        debt: studentBalance.debt,
+        charged: balance.charged,
+        paid: balance.paid,
+        debt: balance.debt,
       })
-      .from(studentBalance)
-      .innerJoin(students, eq(students.id, studentBalance.studentId))
+      .from(balance)
+      .innerJoin(students, eq(students.id, balance.studentId))
       .where(where)
       .orderBy(...order);
   }

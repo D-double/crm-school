@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { formatMoney, sumMoney, type DebtorsDto, type GroupDto, type PaymentDto, type StudentBalanceDto } from '@crm/shared';
 import { DebtText, cardClass, headClass } from '@/components/billing';
 import { apiServerFetch } from '@/lib/api-server';
-import { formatRange, parsePeriod, today } from '@/lib/week';
+import { formatDate, formatRange, parsePeriod, today } from '@/lib/week';
 import { ChargeForm, PaymentButton } from './payment-panel';
 import { PaymentsTable } from './payments-table';
 
@@ -18,7 +18,7 @@ async function load<T>(path: string): Promise<T> {
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const params = await searchParams;
   const showAll = params.show === 'all';
-  const period = parsePeriod(params); // переход с дашборда: оплаты за период
+  const period = parsePeriod(params); // переход с дашборда: оплаты за период, долг на его конец
   const [groups, everyone, payments] = await Promise.all([
     load<GroupDto[]>('/groups'),
     load<StudentBalanceDto[]>('/balances'),
@@ -26,7 +26,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   ]);
   // Незнакомая группа в адресе — показываем всех
   const groupId = groups.find((g) => g.id === params.groupId)?.id ?? '';
-  const query = groupId ? `?groupId=${groupId}` : '';
+  const query = `?${new URLSearchParams({ ...(groupId && { groupId }), ...(period && { date: period.to }) })}`;
+  const past = period && period.to < today() ? ` на ${formatDate(period.to)}` : '';
   const [debtors, rows] = await Promise.all([
     load<DebtorsDto>(`/balances/debtors${query}`),
     showAll ? load<StudentBalanceDto[]>(`/balances${query}`) : null,
@@ -42,6 +43,8 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <form className="flex flex-wrap items-end gap-3">
+          {period && <input type="hidden" name="from" value={period.from} />}
+          {period && <input type="hidden" name="to" value={period.to} />}
           <label className="space-y-1">
             <span className="block text-xs font-medium">Группа</span>
             <select key={groupId} name="groupId" defaultValue={groupId} className={inputClass}>
@@ -68,7 +71,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       </div>
 
       <div className="space-y-2">
-        <h2 className="text-lg font-semibold">{showAll ? 'Студенты' : 'Должники'}</h2>
+        <h2 className="text-lg font-semibold">{showAll ? 'Студенты' : 'Должники'}{past}</h2>
         <p className="text-text-muted tabular-nums">
           Должников: {debtors.items.length}, общий долг: {formatMoney(debtors.totalDebt)}.
           {groupId && ' Долг студента показан целиком, по всем его группам.'}
@@ -122,7 +125,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
           <p className="text-text-muted tabular-nums">
             Оплат: {payments.length}, сумма: {formatMoney(sumMoney(payments.map((p) => p.amount)))}.{' '}
             <Link href="/app/payments" className="text-primary hover:underline">
-              Показать последние
+              Сбросить период
             </Link>
           </p>
         )}

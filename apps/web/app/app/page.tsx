@@ -92,7 +92,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </p>
       )}
       <p className="text-text-muted tabular-nums">
-        Период {formatRange(d.period)}, сравнение с {formatRange(d.previous)}. Активные студенты и долг — на сегодня.
+        Период {formatRange(d.period)}, сравнение с {formatRange(d.previous)}. Долг — на конец периода ({formatDate(debtDate(d))}), активные студенты — на сегодня.
       </p>
 
       <Cards d={d} query={query.toString()} />
@@ -104,7 +104,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <Rooms d={d} />
       </div>
 
-      <TopDebtors debt={d.debt} />
+      <TopDebtors debt={d.debt} date={debtDate(d)} query={query.toString()} />
     </section>
   );
 }
@@ -132,7 +132,7 @@ function Cards({ d, query }: { d: DashboardDto; query: string }) {
       <Card label="Выручка" value={formatMoney(revenue.total)} href={`/app/payments?${query}#payments`}>
         {change(Number(revenue.total), Number(revenue.previousTotal))}
       </Card>
-      <Card label="Общий долг" value={formatMoney(debt.total)} href="/app/payments">
+      <Card label={`Общий долг на ${formatDate(debtDate(d))}`} value={formatMoney(debt.total)} href={`/app/payments?${query}`}>
         Должников: {debt.debtors}
       </Card>
       <Card label="Средняя посещаемость" value={percentText(attendance.percent)} href={`/app/attendance?${query}`}>
@@ -271,12 +271,15 @@ function Rooms({ d: { rooms } }: { d: DashboardDto }) {
   );
 }
 
-function TopDebtors({ debt }: { debt: DashboardDto['debt'] }) {
+/** Долг считается на конец периода, но не позже сегодняшнего дня. */
+const debtDate = ({ period }: DashboardDto) => (period.to < today() ? period.to : today());
+
+function TopDebtors({ debt, date, query }: { debt: DashboardDto['debt']; date: string; query: string }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 className="text-lg font-semibold">Топ-5 должников на {formatDate(today())}</h2>
-        <Link href="/app/payments" className="text-primary hover:underline">
+        <h2 className="text-lg font-semibold">Топ-5 должников на {formatDate(date)}</h2>
+        <Link href={`/app/payments?${query}`} className="text-primary hover:underline">
           Все должники: {debt.debtors}
         </Link>
       </div>

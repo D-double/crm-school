@@ -142,7 +142,7 @@ it('должники: фильтр по группе, переплата — н�
 
   await pay({ studentId: pupil.ended, amount: '600000.50' }).expect(201);
   expect((await billing(pupil.ended)).balance.debt).toBe('-100000.50');
-  expect(await names(otherGroup)).toEqual(['0', []]);
+  expect(await names(otherGroup)).toEqual(['0.00', []]);
   const all = (await call('get', `/balances?groupId=${otherGroup}`, 'admin').expect(200)).body;
   expect(all).toHaveLength(1);
 });

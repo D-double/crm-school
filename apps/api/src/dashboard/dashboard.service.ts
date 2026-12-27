@@ -54,7 +54,7 @@ export class DashboardService {
         this.paid(period),
         this.paid(previous),
         this.paidByMonth(period),
-        this.billing.debtors({}), // тот же расчёт, что на странице оплат
+        this.billing.debtors({ date: to }), // тот же расчёт, что на странице оплат
         this.attendanceByGroup(period),
         this.attendanceByGroup(previous),
         this.roomLoad(period),

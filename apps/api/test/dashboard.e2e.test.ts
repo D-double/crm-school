@@ -6,7 +6,7 @@ import type { INestApplication } from '@nestjs/common';
 import { eq, inArray } from 'drizzle-orm';
 import request from 'supertest';
 import {
-  attendance, courses, createDb, fromLocal, groups, groupStudents, leads, lessons, payments, rooms, students,
+  attendance, charges, courses, createDb, fromLocal, groups, groupStudents, leads, lessons, payments, rooms, students, toLocal,
 } from '@crm/db';
 import { sumMoney, type DashboardDto } from '@crm/shared';
 import { createApp } from '../src/create-app';
@@ -70,9 +70,17 @@ beforeAll(async () => {
     .values(['Первый', 'Второй'].map((n) => ({ fullName: `${n} ${RUN}` })))
     .returning({ id: students.id });
   studentIds.push(...studentRows.map((s) => s.id));
-  await db.insert(groupStudents).values(
-    groupIds.flatMap((groupId) => studentIds.map((studentId) => ({ groupId, studentId, joinedAt: '2001-01-01' }))),
-  );
+  const enrollments = await db
+    .insert(groupStudents)
+    .values(groupIds.flatMap((groupId) => studentIds.map((studentId) => ({ groupId, studentId, joinedAt: '2001-01-01' }))))
+    .returning({ id: groupStudents.id, studentId: groupStudents.studentId });
+  const [first, second] = studentIds.map((id) => enrollments.find((e) => e.studentId === id)!.id);
+  await db.insert(charges).values([
+    { enrollmentId: first, period: '2001-02-01', amount: '100' },
+    { enrollmentId: first, period: '2001-03-01', amount: '500' },
+    { enrollmentId: first, period: '2001-04-01', amount: '1000' },
+    { enrollmentId: second, period: '2001-03-01', amount: '100' }, // заплатил 200.20 — переплата, не должник
+  ]);
 
   await db.insert(payments).values([
     { studentId: studentIds[0], amount: '100.10', method: 'cash', paidAt: at('2001-03-01', '00:00') },
@@ -161,8 +169,28 @@ it('загрузка аудитории: 4 часа из 31 × 12', async () => 
   expect(room).toMatchObject({ lessons: 3, minutes: 240, percent: 1.1 });
 });
 
-it('долг, топ-5 и активные студенты совпадают с разделом оплат и базой', async () => {
-  const d = await dashboard(MARCH);
+it('долг — на конец выбранного периода', async () => {
+  const debt = async (query: string) => {
+    const { total, debtors, top } = (await dashboard(query)).debt;
+    return [total, debtors, top.map((s) => s.studentId)];
+  };
+  const first = [studentIds[0]];
+  expect(await debt('from=2001-01-01&to=2001-01-31')).toEqual(['0.00', 0, []]);
+  expect(await debt('from=2001-02-01&to=2001-02-28')).toEqual(['50.00', 1, first]); // 100 − 50
+  expect(await debt(MARCH)).toEqual(['449.90', 1, first]); // 600 − 150.10
+  expect(await debt('from=2001-04-01&to=2001-04-30')).toEqual(['450.90', 1, first]); // 1600 − 1149.10
+
+  // Та же цифра в разделе оплат, в том числе с фильтром по группе
+  const page = (await get('/balances/debtors?date=2001-03-31', 'manager').expect(200)).body;
+  expect(page).toMatchObject({ totalDebt: '449.90', items: [{ charged: '600.00', paid: '150.10', debt: '449.90' }] });
+  const byGroup = (await get(`/balances?date=2001-03-31&groupId=${groupIds[0]}`).expect(200)).body;
+  expect(byGroup.map((s: any) => s.debt).sort()).toEqual(['-100.20', '449.90']);
+  await get('/balances/debtors?date=2001-02-31').expect(400);
+});
+
+it('период по сегодня: долг и активные студенты совпадают с разделом оплат и базой', async () => {
+  const today = toLocal(new Date(), 'Asia/Tashkent').date;
+  const d = await dashboard(`from=${today.slice(0, 7)}-01&to=${today}`);
   const debtors = (await get('/balances/debtors').expect(200)).body;
   expect(d.debt).toEqual({ total: debtors.totalDebt, debtors: debtors.items.length, top: debtors.items.slice(0, 5) });
   expect(d.activeStudents).toBe(await db.$count(students, eq(students.status, 'active')));

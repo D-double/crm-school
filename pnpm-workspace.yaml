@@ -8,3 +8,4 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
   '@parcel/watcher': true
+  protobufjs: false # зависимость @google/genai, её скрипт установки не нужен

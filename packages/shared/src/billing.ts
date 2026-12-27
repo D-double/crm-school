@@ -35,7 +35,11 @@ export const ChargeRunQuery = z.object({
 });
 export type ChargeRunQuery = z.infer<typeof ChargeRunQuery>;
 
-export const BalancesQuery = z.object({ groupId: z.uuid('Неверная группа').optional() });
+export const BalancesQuery = z.object({
+  groupId: z.uuid('Неверная группа').optional(),
+  /** Долг на конец этого дня; без даты — на сегодня */
+  date: isoDate('Неверная дата').optional(),
+});
 export type BalancesQuery = z.infer<typeof BalancesQuery>;
 
 /** Без периода — последние 100 оплат, с периодом — все оплаты за него. */

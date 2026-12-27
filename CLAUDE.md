@@ -42,8 +42,7 @@ CRM для учебного центра: лиды, студенты, курсы
 - `apps/api` — Nest.js (TypeScript).
 - База — **Neon Postgres + pgvector**.
 - ORM — **Drizzle** (нативная поддержка pgvector, хорошо работает с Neon). Схема и миграции — в общем пакете `packages/db`.
-- ИИ-ассистент в CRM — Claude через Anthropic SDK.
-- RAG (чат на сайте) — Google Gemini (`@google/genai`): ответы `gemini-3.8-flash`, при недоступности `gemini-3.5-flash-lite`; эмбеддинги `gemini-embedding-2` с размерностью 1536 (как `vector(1536)` в ER-схеме). Делать по официальной документации https://aistudio.google.com/docs/embeddings.
+- ИИ — Google Gemini (`@google/genai`): и ассистент в CRM (выбор пользователя 27.12.2026, вместо Claude), и RAG (чат на сайте): ответы `gemini-3.8-flash`, при недоступности `gemini-3.5-flash-lite`; эмбеддинги `gemini-embedding-2` с размерностью 1536 (как `vector(1536)` в ER-схеме). Делать по официальной документации https://aistudio.google.com/docs/embeddings.
 - Деплой — Vercel.
 
 ### Структура (план)
