@@ -21,10 +21,12 @@ import type {
   MyBillingDto,
   PaymentDto,
   PaymentInput,
+  PaymentsQuery,
   StudentBalanceDto,
   StudentBillingDto,
 } from '@crm/shared';
 import type { AuthUser } from '../common/auth-user';
+import { inPeriod } from '../common/period';
 import { InjectDb } from '../db/db.module';
 import { timeZone } from '../env';
 
@@ -63,8 +65,9 @@ export class BillingService implements OnApplicationShutdown {
 
   // ---------- оплаты ----------
 
-  payments(): Promise<PaymentDto[]> {
-    return this.findPayments(undefined, 100);
+  payments({ from, to }: PaymentsQuery): Promise<PaymentDto[]> {
+    if (!from || !to) return this.findPayments(undefined, 100);
+    return this.findPayments(inPeriod(payments.paidAt, { from, to }));
   }
 
   async pay(actor: AuthUser, { paidAt, ...input }: PaymentInput): Promise<PaymentDto> {

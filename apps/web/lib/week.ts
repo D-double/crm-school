@@ -1,4 +1,4 @@
-import { DEFAULT_TIMEZONE } from '@crm/shared';
+import { DEFAULT_TIMEZONE, DatePeriod } from '@crm/shared';
 
 /** Даты здесь — строки ГГГГ-ММ-ДД в часовом поясе центра, время суток не участвует. */
 export function today(): string {
@@ -21,4 +21,19 @@ export function weekStart(param: string | string[] | undefined): string {
 /** 2027-01-12 → 12.01.2027 */
 export function formatDate(date: string): string {
   return date.split('-').reverse().join('.');
+}
+
+type Param = string | string[] | undefined;
+
+/** Период из ?from=…&to=…; если его нет или он неверный — null. */
+export function parsePeriod(params: { from?: Param; to?: Param }): { from: string; to: string } | null {
+  const result = DatePeriod.safeParse({ from: params.from, to: params.to });
+  return result.success ? result.data : null;
+}
+
+export const formatRange = (p: { from: string; to: string }) => `${formatDate(p.from)} – ${formatDate(p.to)}`;
+
+/** Дата момента времени в часовом поясе центра. */
+export function localDate(iso: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: process.env.APP_TIMEZONE || DEFAULT_TIMEZONE }).format(new Date(iso));
 }

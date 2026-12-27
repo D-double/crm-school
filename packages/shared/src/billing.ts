@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CURRENCY, isoDate } from './schedule';
+import { CURRENCY, DatePeriod, isoDate } from './schedule';
 
 export const PAYMENT_METHODS = ['cash', 'card', 'transfer'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -37,6 +37,12 @@ export type ChargeRunQuery = z.infer<typeof ChargeRunQuery>;
 
 export const BalancesQuery = z.object({ groupId: z.uuid('Неверная группа').optional() });
 export type BalancesQuery = z.infer<typeof BalancesQuery>;
+
+/** Без периода — последние 100 оплат, с периодом — все оплаты за него. */
+export const PaymentsQuery = z.union([DatePeriod, z.object({ from: z.undefined().optional(), to: z.undefined().optional() })], {
+  error: 'Укажите начало и конец периода',
+});
+export type PaymentsQuery = z.infer<typeof PaymentsQuery>;
 
 /** Начислено, оплачено и долг. Долг больше нуля — студент должен, меньше — переплата. */
 export interface Balance {
@@ -90,6 +96,16 @@ export interface StudentBillingDto {
   balance: Balance;
   charges: ChargeDto[];
   payments: PaymentDto[];
+}
+
+/** Сумма денежных строк в тийинах, без float. */
+export function sumMoney(values: string[]): string {
+  const total = values.reduce((sum, v) => {
+    const [whole, cents = ''] = v.split('.');
+    return sum + BigInt(whole + cents.padEnd(2, '0').slice(0, 2));
+  }, BigInt(0));
+  const digits = String(total < 0 ? -total : total).padStart(3, '0');
+  return `${total < 0 ? '-' : ''}${digits.slice(0, -2)}.${digits.slice(-2)}`;
 }
 
 /** «-300000.00» → «−300 000 сум». Копейки показываем, только если они есть. */

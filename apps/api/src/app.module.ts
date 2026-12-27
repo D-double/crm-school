@@ -8,6 +8,8 @@ import { AuthGuard } from './common/auth.guard';
 import { PgErrorFilter } from './common/pg-error.filter';
 import { RolesGuard } from './common/roles.guard';
 import { CoursesController } from './courses/courses.controller';
+import { DashboardController } from './dashboard/dashboard.controller';
+import { DashboardService } from './dashboard/dashboard.service';
 import { DbModule } from './db/db.module';
 import { DocumentsController } from './documents/documents.controller';
 import { GroupsController } from './groups/groups.controller';
@@ -28,6 +30,7 @@ import { UsersController } from './users/users.controller';
   controllers: [
     HealthController,
     BillingController,
+    DashboardController,
     DocumentsController,
     UsersController,
     CoursesController,
@@ -43,6 +46,7 @@ import { UsersController } from './users/users.controller';
     LeadsService,
     AttendanceService,
     BillingService,
+    DashboardService,
     { provide: APP_FILTER, useClass: PgErrorFilter },
     // Порядок важен: сначала кто вы (AuthGuard), потом что вам можно (RolesGuard)
     { provide: APP_GUARD, useClass: AuthGuard },

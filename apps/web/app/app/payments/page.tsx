@@ -1,12 +1,12 @@
 import Link from 'next/link';
-import { formatMoney, type DebtorsDto, type GroupDto, type PaymentDto, type StudentBalanceDto } from '@crm/shared';
+import { formatMoney, sumMoney, type DebtorsDto, type GroupDto, type PaymentDto, type StudentBalanceDto } from '@crm/shared';
 import { DebtText, cardClass, headClass } from '@/components/billing';
 import { apiServerFetch } from '@/lib/api-server';
-import { today } from '@/lib/week';
+import { formatRange, parsePeriod, today } from '@/lib/week';
 import { ChargeForm, PaymentButton } from './payment-panel';
 import { PaymentsTable } from './payments-table';
 
-type Search = Record<'groupId' | 'show', string | string[] | undefined>;
+type Search = Record<'groupId' | 'show' | 'from' | 'to', string | string[] | undefined>;
 const inputClass = 'h-9 rounded-md border border-border bg-surface px-3';
 
 async function load<T>(path: string): Promise<T> {
@@ -18,10 +18,11 @@ async function load<T>(path: string): Promise<T> {
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const params = await searchParams;
   const showAll = params.show === 'all';
+  const period = parsePeriod(params); // переход с дашборда: оплаты за период
   const [groups, everyone, payments] = await Promise.all([
     load<GroupDto[]>('/groups'),
     load<StudentBalanceDto[]>('/balances'),
-    load<PaymentDto[]>('/payments'),
+    load<PaymentDto[]>(period ? `/payments?${new URLSearchParams(period)}` : '/payments'),
   ]);
   // Незнакомая группа в адресе — показываем всех
   const groupId = groups.find((g) => g.id === params.groupId)?.id ?? '';
@@ -113,8 +114,18 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
 
-      <div className="space-y-2">
-        <h2 className="text-lg font-semibold">Последние оплаты</h2>
+      <div id="payments" className="space-y-2">
+        <h2 className="text-lg font-semibold">
+          {period ? `Оплаты за ${formatRange(period)}` : 'Последние оплаты'}
+        </h2>
+        {period && (
+          <p className="text-text-muted tabular-nums">
+            Оплат: {payments.length}, сумма: {formatMoney(sumMoney(payments.map((p) => p.amount)))}.{' '}
+            <Link href="/app/payments" className="text-primary hover:underline">
+              Показать последние
+            </Link>
+          </p>
+        )}
         <PaymentsTable payments={payments} withStudent />
       </div>
     </section>

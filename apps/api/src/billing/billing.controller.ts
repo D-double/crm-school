@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { BalancesQuery, ChargeRunQuery, PaymentInput } from '@crm/shared';
+import { BalancesQuery, ChargeRunQuery, PaymentInput, PaymentsQuery } from '@crm/shared';
 import type { AuthUser } from '../common/auth-user';
 import { CurrentUser, Roles } from '../common/decorators';
 import { parse } from '../common/parse';
@@ -10,11 +10,11 @@ import { BillingService } from './billing.service';
 export class BillingController {
   constructor(private readonly billing: BillingService) {}
 
-  /** Последние 100 оплат по всем студентам. */
+  /** Последние 100 оплат по всем студентам или все оплаты за период. */
   @Roles('admin', 'manager')
   @Get('payments')
-  payments() {
-    return this.billing.payments();
+  payments(@Query() query: unknown) {
+    return this.billing.payments(parse(PaymentsQuery, query));
   }
 
   @Roles('admin', 'manager')
