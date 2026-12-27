@@ -49,12 +49,17 @@ export class BillingService implements OnApplicationShutdown {
   /** При запуске API и затем раз в час досоздаёт недостающие начисления по текущий месяц включительно. */
   startAutoCharge() {
     const run = () =>
-      chargeMonths(this.db, { toMonth: currentMonth() })
+      this.chargeMissing()
         .then((created) => created > 0 && this.logger.log(`Создано начислений: ${created}`))
         .catch((e) => this.logger.error(`Не удалось создать начисления: ${describeError(e)}`));
     void run();
     this.timer = setInterval(run, HOUR);
     this.timer.unref();
+  }
+
+  /** Недостающие начисления по текущий месяц включительно. Повторный запуск ничего не задваивает. */
+  chargeMissing(): Promise<number> {
+    return chargeMonths(this.db, { toMonth: currentMonth() });
   }
 
   onApplicationShutdown() {

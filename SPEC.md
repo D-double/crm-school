@@ -178,7 +178,7 @@ LEFT JOIN (SELECT student_id, SUM(amount) AS paid
 
 - **Начисления создаются сами.** API при запуске и затем раз в час досоздаёт недостающие начисления по текущий месяц включительно (в том числе пропущенные прошлые месяцы); при превращении лида в студента первый месяц начисляется сразу. Кнопка «Начислить за месяц» у админа и менеджера делает то же для выбранного месяца, будущие месяцы — 400. Общий код — `chargeMonths` в `packages/db/src/billing.ts`.
 - **Кому начисляется.** Для каждого зачисления, активного в этом месяце (`joined_at` ≤ конец месяца и (`left_at` пусто или `left_at` ≥ начало месяца)), группа в этом месяце идёт (`start_date`…`end_date`) и не в статусе `finished`, студент не в статусе `left`, создаётся `charges` с суммой `courses.price_month`. Повторный запуск ничего не дублирует: `ON CONFLICT DO NOTHING` по UQ из раздела 2.4. Новая цена курса действует только на новые начисления. Неполные месяцы не пересчитываются — это упрощение MVP.
-- **Деплой:** на Vercel API не работает постоянно, поэтому часовой таймер там нужно заменить на Vercel Cron (задача деплоя).
+- **На Vercel** API не работает постоянно, поэтому вместо часового таймера Vercel Cron раз в сутки (00:30 по Ташкенту) вызывает `GET /cron/charges` с секретом `CRON_SECRET`.
 - **Оплаты.** Менеджер вносит `payments`: студент, сумма, дата (не в будущем), способ, комментарий; `accepted_by` = текущий пользователь. Оплата относится к студенту, а не к группе, поэтому в фильтре должников по группе показан весь долг студента.
 - `debt > 0` — студент должен, `debt < 0` — переплата (аванс), `debt = 0` — расчёт закрыт.
 - Ошибочную оплату или начисление может удалить только админ, с обязательным комментарием в логе действий (пока не реализовано: таблицы лога нет в ER-схеме).
@@ -332,7 +332,7 @@ A — админ, M — менеджер, T — преподаватель, S �
 Код: `apps/api/src/documents` (индексация), `apps/api/src/site` (чат и заявки), `apps/web/app/page.tsx` и `components/site-chat.tsx` (сайт).
 
 **Индексация (процесс 9, только админ, страница `/app/documents`):**
-1. Админ загружает `.pdf`, `.docx`, `.txt` или `.md` (до 10 МБ) и выбирает курс или «общий». Файл кладётся в бакет `uploads` по ключу `documents/<id>.<ext>`, создаётся запись в `documents`.
+1. Админ загружает `.pdf`, `.docx`, `.txt` или `.md` (до 4 МБ: больше не пропускает Vercel) и выбирает курс или «общий». Файл кладётся в бакет `uploads` по ключу `documents/<id>.<ext>`, создаётся запись в `documents`.
 2. Текст извлекается: PDF — `pdf-parse` по страницам, DOCX — `mammoth`, TXT — UTF-8, UTF-16 или Windows-1251. Файл без текста (скан) отклоняется: распознавания нет.
 3. Текст режется на фрагменты до ~800 токенов (2400 символов) с перекрытием ~100, по границам абзацев, строк, предложений. Страница PDF всегда начинает новый фрагмент, чтобы источник указывал на верную страницу. Не больше 500 фрагментов на документ.
 4. Эмбеддинги считаются пачками по 20 через `ai.models.embedContent`; каждый фрагмент — отдельный `Content`, иначе Google склеит их в один вектор. Размерность 1536 задана в коде: она обязана совпадать с колонкой `vector(1536)`.
@@ -425,15 +425,18 @@ CI (GitHub Actions, `.github/workflows/tests.yml`) на каждый push: ти�
 4. Миграции: `pnpm db:migrate` (drizzle-kit) запускается вручную или в CI перед деплоем. Сид: `pnpm db:seed` — 4 демо-пользователя, курсы, аудитории, группы, лиды, оплаты, документы. Всё вымышленное.
 
 **Vercel — два проекта из одного репозитория:**
-1. `crm-school-web` — Root Directory `apps/web`.
-2. `crm-school-api` — Root Directory `apps/api`, Nest как serverless-функция (`api/index.ts` оборачивает Nest-приложение, `vercel.json` с rewrite всех путей).
+1. `crm-school-web` — Root Directory `apps/web`, https://crm-school-web.vercel.app.
+2. `crm-school-api` — Root Directory `apps/api`, Nest как serverless-функция (`api/index.js` оборачивает собранное Nest-приложение, `vercel.json` с rewrite всех путей). Регион `cle1` — рядом с базой (us-east-2).
 3. В web: `rewrites` `/api/:path*` → URL API, поэтому cookie остаётся на домене web.
 4. Переменные окружения задаются в Vercel и никогда не попадают в Git:
 
 ```
 DATABASE_URL=            # Neon pooled
-DATABASE_URL_UNPOOLED=   # Neon direct, для миграций
-JWT_SECRET=
+JWT_SECRET=              # одинаковый в web и API, не такой, как в локальном .env
+CRON_SECRET=             # Vercel Cron присылает его в Authorization
+AWS_ACCESS_KEY_ID= AWS_SECRET_ACCESS_KEY= AWS_ENDPOINT_URL_S3= AWS_REGION=   # Neon Object Storage
+NODEJS_HELPERS=0         # тело запроса разбирает Nest, а не Vercel
+ENABLE_EXPERIMENTAL_COREPACK=1   # версия pnpm из package.json
 GEMINI_API_KEY=          # ассистент, чат на сайте, эмбеддинги
 GEMINI_CHAT_MODELS=gemini-3.8-flash,gemini-3.5-flash-lite
 GEMINI_EMBEDDING_MODEL=gemini-embedding-2
@@ -444,8 +447,10 @@ API_URL=                 # для web rewrites
 RAG_MAX_DISTANCE=
 ```
 
+   Сайту нужны только `JWT_SECRET`, `API_URL`, `APP_TIMEZONE` и `ENABLE_EXPERIMENTAL_COREPACK`, остальное — API. `DATABASE_URL_UNPOOLED` и пароли демо-пользователей в Vercel не нужны: миграции и сид запускаются с компьютера. `TELEGRAM_*` — от бота @CrmSchoolBot, webhook подключён к домену сайта.
+
 5. После деплоя API регистрируется вебхук бота: `pnpm bot:set-webhook https://домен-сайта`.
-6. Preview-деплои смотрят в Neon-ветку `dev`.
+6. Переменные заведены только для Production: preview-деплои к базе не подключаются.
 7. MCP-сервер деплоится вместе с `apps/web` и доступен по адресу `/mcp`; ему нужен `API_URL`.
 
 **Проверка после деплоя:** вход под 4 демо-ролями, создание урока в занятую аудиторию даёт 409, `/` отвечает в чате с источниками, `/debt` в боте.

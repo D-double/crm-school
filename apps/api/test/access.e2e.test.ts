@@ -76,10 +76,10 @@ const ACCESS: Record<string, string> = {
   'GET /mcp/me': '',
   'POST /mcp/tools/:name': '',
 };
-/** Без входа. Webhook Telegram проверяет свой секрет сам (telegram.e2e.test.ts). */
+/** Без входа. Webhook Telegram (telegram.e2e.test.ts) и Vercel Cron (billing.e2e.test.ts) проверяют свой секрет сами. */
 const PUBLIC = [
   'GET /health', 'POST /auth/login', 'POST /auth/logout', 'GET /public/courses', 'POST /public/chat', 'POST /public/leads',
-  'POST /telegram/webhook',
+  'POST /telegram/webhook', 'GET /cron/charges',
 ];
 
 let app: INestApplication;

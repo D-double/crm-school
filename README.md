@@ -2,9 +2,24 @@
 
 Лиды, студенты, группы, расписание, посещаемость, оплаты, дашборд и ИИ-чаты. Все данные в демо вымышленные.
 
+**Сайт:** https://crm-school-web.vercel.app — чат для будущих студентов и кнопка **Войти в CRM**.
+
+## Демо-доступ
+
+Все люди и данные вымышленные. Входить на https://crm-school-web.vercel.app/login
+
+| Роль | Логин | Пароль | Что видно |
+|---|---|---|---|
+| Админ | `admin@school.demo` | `kuFFWRGq-0qC` | всё: дашборд, лиды, оплаты, расписание, документы, настройки |
+| Менеджер | `manager@school.demo` | `A-EiMMPCPxJ7` | лиды, студенты, оплаты, группы и расписание |
+| Преподаватель | `teacher1@school.demo` | `QMy9Sqd-SDy6` | свои группы, их расписание и посещаемость |
+| Студент | `student1@school.demo` | `-tUy3dynFkTt` | своё расписание, посещаемость и оплаты |
+
+Ещё есть `teacher2@school.demo` и `student2@school.demo` … `student5@school.demo` с паролем своей роли. После 10 неверных паролей подряд вход по этому логину закрывается на 15 минут.
+
 Подробности: [PRD.md](PRD.md) — что делаем, [SPEC.md](SPEC.md) — как устроено, [DESIGN.md](DESIGN.md) — как выглядит, [PROMPTS.md](PROMPTS.md) — журнал промптов.
 
-## Как запустить
+## Как запустить у себя
 
 Нужны Node.js 22+, pnpm и проект Neon.
 
@@ -18,7 +33,7 @@ pnpm dev                  # сайт и CRM: http://localhost:3000, API: http://
 pnpm docs:seed            # документы для чата на сайте, в другом терминале при запущенном API
 ```
 
-Демо-логины: `admin@school.demo`, `manager@school.demo`, `teacher1@school.demo`, `teacher2@school.demo`, `student1@school.demo` … `student5@school.demo`. Пароли вы задаёте сами в `.env`.
+Демо-логины: `admin@school.demo`, `manager@school.demo`, `teacher1@school.demo`, `teacher2@school.demo`, `student1@school.demo` … `student5@school.demo`. Пароли своей копии вы задаёте сами в `.env`.
 
 ## Тесты
 
@@ -30,11 +45,25 @@ pnpm test
 
 На GitHub те же тесты запускаются на каждый пуш (`.github/workflows/tests.yml`, результаты — на вкладке **Actions**). Там каждый раз создаётся своя пустая база, секреты в репозиторий добавлять не нужно.
 
+## Деплой
+
+Сайт (`crm-school-web`) и API (`crm-school-api`) — два проекта Vercel из этого репозитория, база и файлы — в Neon, ветка `production`. Настройки сборки лежат в `apps/web/vercel.json` и `apps/api/vercel.json`, а ключи — только в Vercel: проект → Settings → Environment Variables (список — в SPEC.md, раздел 12).
+
+Обновить сайт после изменений, из корня репозитория:
+
+```
+pnpm db:migrate                                            # если есть новые миграции
+vercel link --project crm-school-api && vercel deploy --prod
+vercel link --project crm-school-web && vercel deploy --prod
+```
+
+После смены переменной окружения проект нужно задеплоить заново.
+
 ## Telegram-бот для родителей
 
-Родитель видит в боте расписание, долг и пропуски своего ребёнка. Telegram присылает сообщения на webhook, поэтому бот отвечает только после деплоя на Vercel: до `localhost` Telegram не достучится.
+Бот сайта: [@CrmSchoolBot](https://t.me/CrmSchoolBot). Родитель видит в нём расписание, долг и пропуски своего ребёнка. Telegram присылает сообщения на webhook, поэтому бот отвечает только после деплоя на Vercel: до `localhost` Telegram не достучится.
 
-### Подключить бота
+### Подключить своего бота
 
 1. Создайте отдельного бота для CRM у [@BotFather](https://t.me/BotFather) командой `/newbot` и вставьте токен в `.env`: `TELEGRAM_BOT_TOKEN=`.
 2. Придумайте секрет webhook и вставьте в `.env`: `TELEGRAM_WEBHOOK_SECRET=`. Подойдёт вывод этой команды:

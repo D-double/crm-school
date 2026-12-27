@@ -34,6 +34,7 @@ import { SiteController } from './site/site.controller';
 import { StorageModule } from './storage/storage.module';
 import { HealthController } from './health/health.controller';
 import { BillingController } from './billing/billing.controller';
+import { CronController } from './billing/cron.controller';
 import { BillingService } from './billing/billing.service';
 import { TelegramController } from './telegram/telegram.controller';
 import { TelegramService } from './telegram/telegram.service';
@@ -46,6 +47,7 @@ import { UsersController } from './users/users.controller';
   controllers: [
     HealthController,
     BillingController,
+    CronController,
     DashboardController,
     DocumentsController,
     UsersController,

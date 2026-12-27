@@ -7,6 +7,7 @@ import { eq, inArray } from 'drizzle-orm';
 import request from 'supertest';
 import { addDays, chargeMonths, courses, createDb, groupStudents, groups, students, toLocal, users } from '@crm/db';
 import { formatMoney } from '@crm/shared';
+import { BillingService } from '../src/billing/billing.service';
 import { createApp } from '../src/create-app';
 
 const RUN = `${Date.now().toString(36)}${process.pid}`;
@@ -188,4 +189,27 @@ it('доступ по ролям: преподаватель не видит о�
   expect(await statuses('get', '/me/billing')).toEqual([403, 403, 403, 200]);
   expect(await statuses('post', '/payments')).toEqual([400, 400, 403, 403]);
   expect(await statuses('post', '/charges/run')).toEqual([400, 400, 403, 403]);
+});
+
+it('Vercel Cron начисляет только со своим секретом; без настроенного секрета закрыт', async () => {
+  const run = jest.spyOn(app.get(BillingService), 'chargeMissing').mockResolvedValue(3);
+  const cron = (authorization?: string) => {
+    const req = request(app.getHttpServer()).get('/api/cron/charges');
+    return authorization ? req.set('Authorization', authorization) : req;
+  };
+  const before = process.env.CRON_SECRET;
+  try {
+    delete process.env.CRON_SECRET;
+    await cron('Bearer undefined').expect(403);
+    process.env.CRON_SECRET = 'cron-test';
+    await cron().expect(403);
+    await cron('Bearer x').expect(403);
+    expect(run).not.toHaveBeenCalled();
+    process.env.CRON_SECRET = 'cron-test';
+    expect((await cron('Bearer cron-test').expect(200)).body).toEqual({ created: 3 });
+  } finally {
+    run.mockRestore();
+    if (before === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = before;
+  }
 });

@@ -18,7 +18,8 @@ import { CurrentUser, Roles } from '../common/decorators';
 import { parse } from '../common/parse';
 import { DocumentsService } from './documents.service';
 
-const MAX_SIZE = 10 * 1024 * 1024;
+/** Vercel не пропускает в функцию запросы больше 4,5 МБ. */
+const MAX_SIZE = 4 * 1024 * 1024;
 
 /** Имя файла из multipart приходит в latin1 — восстанавливаем UTF-8 (кириллица). */
 const decodeName = (name: string) => Buffer.from(name, 'latin1').toString('utf8');

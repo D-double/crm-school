@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "cd ../.. && pnpm build:packages && pnpm --filter @crm/api build",
+  "outputDirectory": "public",
+  "regions": ["cle1"],
+  "functions": {
+    "api/index.js": { "maxDuration": 120 }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
+  "crons": [{ "path": "/api/cron/charges", "schedule": "30 19 * * *" }]
+}

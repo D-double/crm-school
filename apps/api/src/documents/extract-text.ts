@@ -1,6 +1,6 @@
 import { BadRequestException, Logger } from '@nestjs/common';
 import mammoth from 'mammoth';
-import { PDFParse } from 'pdf-parse';
+import type { PDFParse } from 'pdf-parse';
 
 export interface Page {
   /** Номер страницы — только у PDF */
@@ -26,8 +26,20 @@ export async function extractText(ext: string, file: Buffer): Promise<Page[]> {
   return pages;
 }
 
+/**
+ * Библиотека PDF загружается, только когда она нужна: на Vercel это ускоряет запуск API.
+ * worker подключается первым: он приносит canvas и DOMMatrix, без которых pdf-parse на сервере не запускается.
+ */
+function loadPdfParse() {
+  const worker = require('pdf-parse/worker') as { CanvasFactory: new () => object; getData: () => string };
+  const lib = require('pdf-parse') as { PDFParse: typeof PDFParse };
+  lib.PDFParse.setWorker(worker.getData());
+  return { ...lib, CanvasFactory: worker.CanvasFactory };
+}
+
 async function pdfPages(file: Buffer): Promise<Page[]> {
-  const parser = new PDFParse({ data: new Uint8Array(file) });
+  const { PDFParse, CanvasFactory } = loadPdfParse();
+  const parser = new PDFParse({ data: new Uint8Array(file), CanvasFactory });
   try {
     const { pages } = await parser.getText();
     return pages.map((p) => ({ page: p.num, text: p.text }));
