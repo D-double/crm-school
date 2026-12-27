@@ -9,3 +9,4 @@ export * from './dashboard';
 export * from './assistant';
 export * from './site';
 export * from './mcp';
+export * from './parents';

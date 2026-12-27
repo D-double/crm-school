@@ -25,6 +25,8 @@ import { LeadsService } from './leads/leads.service';
 import { LessonsController } from './lessons/lessons.controller';
 import { LessonsService } from './lessons/lessons.service';
 import { McpController } from './mcp/mcp.controller';
+import { ParentsController } from './parents/parents.controller';
+import { ParentsService } from './parents/parents.service';
 import { RoomsController } from './rooms/rooms.controller';
 import { RoomsService } from './rooms/rooms.service';
 import { SiteChatService } from './site/site-chat.service';
@@ -33,6 +35,8 @@ import { StorageModule } from './storage/storage.module';
 import { HealthController } from './health/health.controller';
 import { BillingController } from './billing/billing.controller';
 import { BillingService } from './billing/billing.service';
+import { TelegramController } from './telegram/telegram.controller';
+import { TelegramService } from './telegram/telegram.service';
 import { TokensController } from './tokens/tokens.controller';
 import { TokensService } from './tokens/tokens.service';
 import { UsersController } from './users/users.controller';
@@ -55,6 +59,8 @@ import { UsersController } from './users/users.controller';
     SiteController,
     TokensController,
     McpController,
+    ParentsController,
+    TelegramController,
   ],
   providers: [
     GroupsService,
@@ -69,6 +75,8 @@ import { UsersController } from './users/users.controller';
     DocumentsService,
     RoomsService,
     TokensService,
+    ParentsService,
+    TelegramService,
     SiteDb,
     SiteChatService,
     { provide: APP_FILTER, useClass: PgErrorFilter },

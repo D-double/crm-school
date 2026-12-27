@@ -13,6 +13,7 @@
     "db:migrate": "pnpm --filter @crm/db migrate",
     "db:seed": "pnpm --filter @crm/db seed",
     "docs:seed": "node scripts/seed-docs.mjs",
+    "bot:set-webhook": "node scripts/telegram-webhook.mjs",
     "test": "pnpm build:packages && pnpm --filter @crm/api test",
     "typecheck": "pnpm -r typecheck"
   },
