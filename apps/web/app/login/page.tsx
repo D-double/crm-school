@@ -24,7 +24,7 @@ function LoginForm() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(res.status === 429 ? 'Слишком много попыток. Подождите минуту.' : data.message || 'Не удалось войти');
+        setError(data.message || 'Не удалось войти');
         return;
       }
       const { user, home } = data as LoginResponse;

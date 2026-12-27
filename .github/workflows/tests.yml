@@ -1,0 +1,61 @@
+# Тесты на каждый пуш. Настоящие секреты не нужны: база создаётся на время прогона,
+# пароли и ключ подписи придумываются случайно, Gemini и Telegram в тестах заменены.
+name: Тесты
+
+on: push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_DB: crm_test
+          POSTGRES_HOST_AUTH_METHOD: trust # база живёт только внутри этого прогона
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/crm_test
+      APP_TIMEZONE: Asia/Tashkent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6 # версия pnpm — из package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Случайные пароли демо-пользователей и ключ JWT
+        run: |
+          for name in JWT_SECRET DEMO_ADMIN_PASSWORD DEMO_MANAGER_PASSWORD DEMO_TEACHER_PASSWORD DEMO_STUDENT_PASSWORD; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Проверка типов
+        run: |
+          pnpm build:packages
+          pnpm --filter @crm/web exec next typegen
+          pnpm typecheck
+      - name: Миграции на пустую базу
+        run: pnpm db:migrate
+      - name: Демо-данные
+        run: pnpm db:seed
+      - name: Тесты
+        run: pnpm test

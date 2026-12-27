@@ -6,7 +6,7 @@ import type { INestApplication } from '@nestjs/common';
 import { eq, inArray } from 'drizzle-orm';
 import request from 'supertest';
 import { courses, createDb, groups, groupStudents, lessons, planLessons, rooms, students, users } from '@crm/db';
-import { pgErrorCode } from '../src/common/pg-error.filter';
+import { pgErrorCode } from '../src/common/pg-error-code';
 import { createApp } from '../src/create-app';
 
 const TZ = 'Asia/Tashkent';

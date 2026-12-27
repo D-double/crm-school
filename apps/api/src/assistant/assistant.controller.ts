@@ -4,6 +4,7 @@ import { AssistantInput, ROLES, type AssistantEvent } from '@crm/shared';
 import type { Response } from 'express';
 import type { AuthUser } from '../common/auth-user';
 import { CurrentUser, Roles } from '../common/decorators';
+import { describeError } from '../common/describe-error';
 import { parse } from '../common/parse';
 import { AssistantThrottlerGuard } from './assistant-throttler.guard';
 import { AssistantService } from './assistant.service';
@@ -33,7 +34,7 @@ export class AssistantController {
       // Если вкладку закрыли, ответ всё равно дописывается: диалог должен попасть в ai_messages целиком
       for await (const event of events) send(event);
     } catch (e) {
-      this.logger.error((e as Error).message);
+      this.logger.error(describeError(e));
       send({ type: 'error', message: 'Что-то пошло не так. Попробуйте ещё раз.' });
     }
     res.end();

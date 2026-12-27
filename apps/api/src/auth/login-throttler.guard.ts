@@ -8,4 +8,8 @@ export class LoginThrottlerGuard extends ThrottlerGuard {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     return `${req.ip}|${email}`;
   }
+
+  protected async getErrorMessage(): Promise<string> {
+    return 'Слишком много попыток входа. Подождите минуту.';
+  }
 }

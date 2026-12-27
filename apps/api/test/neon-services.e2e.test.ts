@@ -7,6 +7,9 @@ import request from 'supertest';
 import { GeminiService } from '../src/ai/gemini.service';
 import { createApp } from '../src/create-app';
 
+/** Настоящее хранилище есть только там, где заданы AWS_*; в GitHub Actions эти два теста пропускаются. */
+const itWithStorage = process.env.AWS_ENDPOINT_URL_S3 ? it : it.skip;
+
 let app: INestApplication;
 let admin: string;
 let teacher: string;
@@ -28,12 +31,12 @@ afterAll(async () => {
   await app?.close();
 });
 
-it('health: API видит Postgres и Object Storage', async () => {
+itWithStorage('health: API видит Postgres и Object Storage', async () => {
   const res = await request(app.getHttpServer()).get('/api/health').expect(200);
   expect(res.body).toEqual({ ok: true, database: true, storage: true });
 });
 
-it('документ: загрузка в бакет → запись в базе → скачивание по временной ссылке → удаление', async () => {
+itWithStorage('документ: загрузка в бакет → запись в базе → скачивание по временной ссылке → удаление', async () => {
   const content = `Курс «Тестовый»: ${Date.now()} — вымышленный документ для проверки хранилища.`;
   const up = await request(app.getHttpServer())
     .post('/api/documents')

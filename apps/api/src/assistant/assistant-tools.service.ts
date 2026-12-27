@@ -29,6 +29,7 @@ import {
 import { AttendanceService } from '../attendance/attendance.service';
 import { BillingService } from '../billing/billing.service';
 import type { AuthUser } from '../common/auth-user';
+import { describeError } from '../common/describe-error';
 import { parse } from '../common/parse';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { timeZone } from '../env';
@@ -391,7 +392,7 @@ export class AssistantToolsService {
       return { ok: true, status: 200, response: input.from ? { period: { from: input.from, to: input.to }, ...response } : response };
     } catch (e) {
       if (e instanceof HttpException) return { ok: false, status: e.getStatus(), response: { error: e.message } };
-      this.logger.error(`Инструмент ${name}: ${(e as Error).message}`);
+      this.logger.error(`Инструмент ${name}: ${describeError(e)}`);
       return { ok: false, status: 500, response: { error: 'Не удалось получить данные' } };
     }
   }

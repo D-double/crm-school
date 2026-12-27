@@ -28,6 +28,7 @@ import type {
   StudentBillingDto,
 } from '@crm/shared';
 import type { AuthUser } from '../common/auth-user';
+import { describeError } from '../common/describe-error';
 import { inPeriod } from '../common/period';
 import { InjectDb } from '../db/db.module';
 import { timeZone } from '../env';
@@ -50,7 +51,7 @@ export class BillingService implements OnApplicationShutdown {
     const run = () =>
       chargeMonths(this.db, { toMonth: currentMonth() })
         .then((created) => created > 0 && this.logger.log(`Создано начислений: ${created}`))
-        .catch((e) => this.logger.error(`Не удалось создать начисления: ${e.message}`));
+        .catch((e) => this.logger.error(`Не удалось создать начисления: ${describeError(e)}`));
     void run();
     this.timer = setInterval(run, HOUR);
     this.timer.unref();

@@ -145,6 +145,18 @@ it('занятый email → 409, и студент без учётной зап
   expect(await db.$count(students, eq(students.leadId, id))).toBe(0);
 });
 
+it('одного лида одновременно превращают двое: студент и учётная запись появляются один раз', async () => {
+  const id = await newLead('Двое', 'paid');
+  const results = await Promise.all(
+    ['manager', 'admin'].map((who, i) =>
+      call('post', `/leads/${id}/convert`, who).send({ groupId: bigGroup, email: email(`twice${i}`), password: PASSWORD }),
+    ),
+  );
+  expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+  expect(await db.$count(students, eq(students.leadId, id))).toBe(1);
+  expect(await db.$count(users, like(users.email, `lead-twice%-${RUN}@school.demo`))).toBe(1);
+});
+
 it('последнее место в группе: из двух одновременных зачислений проходит одно', async () => {
   const ids = await Promise.all([newLead('Место1', 'paid'), newLead('Место2', 'paid')]);
   const results = await Promise.all(

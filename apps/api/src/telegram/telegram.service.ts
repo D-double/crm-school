@@ -12,6 +12,7 @@ import {
 import { AttendanceService } from '../attendance/attendance.service';
 import { BillingService } from '../billing/billing.service';
 import type { AuthUser } from '../common/auth-user';
+import { describeError } from '../common/describe-error';
 import { parse } from '../common/parse';
 import { timeZone } from '../env';
 import { LessonsService } from '../lessons/lessons.service';
@@ -71,7 +72,7 @@ export class TelegramService {
       return { chatId, text: (await this.answer(chatId, text.trim())).slice(0, MAX_TEXT) };
     } catch (e) {
       // Текст сообщения не пишем: в нём может быть код привязки
-      this.logger.error(`Бот не смог ответить: ${(e as Error).message}`);
+      this.logger.error(`Бот не смог ответить: ${describeError(e)}`);
       return { chatId, text: 'Не получилось получить данные. Попробуйте ещё раз через минуту.' };
     }
   }

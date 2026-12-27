@@ -5,15 +5,22 @@ import { courses, type Db } from '@crm/db';
 import { SiteChatInput, SiteLeadInput, type SiteAnswerDto, type SiteCourseDto } from '@crm/shared';
 import { Public } from '../common/decorators';
 import { parse } from '../common/parse';
+import { WindowLimiter } from '../common/window-limiter';
 import { InjectDb } from '../db/db.module';
 import { LeadsService } from '../leads/leads.service';
 import { SiteChatService } from './site-chat.service';
 import { SiteThrottlerGuard } from './site-throttler.guard';
 
+const TOO_MANY = 'Сейчас слишком много обращений. Попробуйте позже.';
+
 /** Публичный сайт: всё здесь доступно без входа. */
 @Controller('public')
 @Public()
 export class SiteController {
+  /** Общие лимиты на весь сайт: лимит по IP обходится подменой адреса, а каждый вопрос тратит ключ Gemini. */
+  private readonly allQuestions = new WindowLimiter(300, 10 * 60_000, TOO_MANY);
+  private readonly allLeads = new WindowLimiter(60, 60 * 60_000, TOO_MANY);
+
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly chat: SiteChatService,
@@ -40,7 +47,9 @@ export class SiteController {
   @UseGuards(SiteThrottlerGuard)
   @Throttle({ default: { limit: 20, ttl: 10 * 60_000 } })
   ask(@Body() body: unknown): Promise<SiteAnswerDto> {
-    return this.chat.ask(parse(SiteChatInput, body));
+    const input = parse(SiteChatInput, body);
+    this.allQuestions.hit('all');
+    return this.chat.ask(input);
   }
 
   /** Заявка с сайта → лид на этапе «новый». Данные лида наружу не возвращаются. */
@@ -49,7 +58,9 @@ export class SiteController {
   @Throttle({ default: { limit: 5, ttl: 60 * 60_000 } })
   async lead(@Body() body: unknown) {
     const { website, ...input } = parse(SiteLeadInput, body);
-    if (!website) await this.leads.createFromSite(input); // скрытое поле заполняют только боты
+    if (website) return { ok: true }; // скрытое поле заполняют только боты
+    this.allLeads.hit('all');
+    await this.leads.createFromSite(input);
     return { ok: true };
   }
 }

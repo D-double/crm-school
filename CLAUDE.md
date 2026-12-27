@@ -84,6 +84,8 @@ pnpm test                 # тесты API (нужна база с миграц�
 - Чат на сайте ходит в базу только через `SiteDb` (роль Postgres `site_chat`, миграция 0005). Обычный `InjectDb` ему не давать и прав этой роли не добавлять.
 - MCP-сервер — `apps/web/app/mcp`, подключение описано в README.md. MCP-токен пускает только к эндпоинтам с `@TokenAccess()` (`apps/api/src/mcp`); на обычные эндпоинты эту пометку не ставить.
 - Telegram-бот — `apps/api/src/telegram`, данные берёт из обычных сервисов с правами студента (`asStudent`). Подключение webhook: `pnpm bot:set-webhook https://домен` (README.md).
+- Тесты на каждый пуш — `.github/workflows/tests.yml` (своя база в контейнере, без секретов). Новый эндпоинт обязательно добавить в таблицу `ACCESS` в `apps/api/test/access.e2e.test.ts`, иначе тест упадёт.
+- Ошибки в лог — только через `describeError` (`apps/api/src/common`): сообщение ошибки Drizzle содержит данные запроса.
 - Доступ к страницам по ролям — одна таблица `PAGE_ACCESS` в `packages/shared/src/roles.ts`. Доступ к API — `@Roles(...)` на каждом эндпоинте. Эндпоинт без `@Roles` закрыт для всех (запрет по умолчанию), публичные помечаются `@Public()`.
 - Демо-логины: `admin@school.demo`, `manager@school.demo`, `teacher1@school.demo`, `teacher2@school.demo`, `student1..5@school.demo`. Пароли — только в `.env`.
 

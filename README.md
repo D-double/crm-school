@@ -20,7 +20,15 @@ pnpm docs:seed            # документы для чата на сайте, 
 
 Демо-логины: `admin@school.demo`, `manager@school.demo`, `teacher1@school.demo`, `teacher2@school.demo`, `student1@school.demo` … `student5@school.demo`. Пароли вы задаёте сами в `.env`.
 
-Тесты: `pnpm test`.
+## Тесты
+
+```
+pnpm test
+```
+
+Нужна база с миграциями и демо-данными (`pnpm db:migrate`, `pnpm db:seed`). Gemini и Telegram в тестах заменены, ключи для них не нужны.
+
+На GitHub те же тесты запускаются на каждый пуш (`.github/workflows/tests.yml`, результаты — на вкладке **Actions**). Там каждый раз создаётся своя пустая база, секреты в репозиторий добавлять не нужно.
 
 ## Telegram-бот для родителей
 
