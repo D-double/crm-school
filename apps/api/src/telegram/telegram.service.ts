@@ -7,7 +7,6 @@ import {
   LessonsQuery,
   formatMoney,
   isMissed,
-  weekdayLabel,
 } from '@crm/shared';
 import { AttendanceService } from '../attendance/attendance.service';
 import { BillingService } from '../billing/billing.service';
@@ -17,6 +16,7 @@ import { parse } from '../common/parse';
 import { timeZone } from '../env';
 import { LessonsService } from '../lessons/lessons.service';
 import { ParentsService, type LinkedParent } from '../parents/parents.service';
+import { formatDay } from './format-day';
 
 const ABSENCE_DAYS = 30;
 const MAX_TEXT = 4096;
@@ -35,10 +35,6 @@ const HOW_TO_LINK =
 const CODE = new RegExp(`^[${LINK_CODE_ALPHABET}]{${LINK_CODE_LENGTH}}$`);
 /** «abcd-2345» и «ABCD 2345» — тот же код. */
 const toCode = (text: string) => text.toUpperCase().replace(/[\s-]/g, '');
-
-/** 2027-01-12 → «вт 12.01» */
-const day = (date: string) =>
-  `${weekdayLabel(new Date(`${date}T00:00:00Z`).getUTCDay() || 7)} ${date.slice(8)}.${date.slice(5, 7)}`;
 
 /** Что нужно боту из обновления Telegram. */
 export interface TelegramUpdate {
@@ -103,7 +99,10 @@ export class TelegramService {
   private async link(chatId: number, code: string): Promise<string> {
     const parent = CODE.test(code) ? await this.parents.link(chatId, code) : null;
     if (parent) {
-      return `Готово! Теперь здесь видны данные студента: ${parent.studentName}.\n\n${COMMANDS}`;
+      return (
+        `Готово! Теперь здесь видны данные студента: ${parent.studentName}.\n` +
+        `Если на уроке отметят «Не был», я сразу напишу.\n\n${COMMANDS}`
+      );
     }
     const current = await this.parents.byChat(chatId);
     return (
@@ -120,7 +119,7 @@ export class TelegramService {
     return `${title}\n\n${lessons
       .map(
         (l) =>
-          `${day(l.date)}, ${l.startTime}–${l.endTime} — ${l.groupName}, ауд. ${l.roomName}` +
+          `${formatDay(l.date)}, ${l.startTime}–${l.endTime} — ${l.groupName}, ауд. ${l.roomName}` +
           (l.status === 'cancelled' ? ' (отменён)' : ''),
       )
       .join('\n')}`;
@@ -145,7 +144,7 @@ export class TelegramService {
     if (recent.length === 0) return `${title}\n\nПосещаемость за это время ещё не отмечена.`;
     if (missed.length === 0) return `${title}\n\nПропусков нет. Отмечено уроков: ${recent.length}.`;
     return `${title}\n\nПропущено ${missed.length} из ${recent.length} отмеченных уроков:\n${missed
-      .map((i) => `${day(i.date)}, ${i.startTime} — ${i.groupName} (${ATTENDANCE_LABELS[i.status].toLowerCase()})`)
+      .map((i) => `${formatDay(i.date)}, ${i.startTime} — ${i.groupName} (${ATTENDANCE_LABELS[i.status].toLowerCase()})`)
       .join('\n')}`;
   }
 

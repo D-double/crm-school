@@ -115,6 +115,9 @@ export function AttendanceForm({
         </p>
       )}
       {!lockedReason && (
+        <p className="text-text-muted">После сохранения отметки «Не был» родителю сразу придёт сообщение в Telegram, если он подключил бота.</p>
+      )}
+      {!lockedReason && (
         <div className="flex items-center justify-end gap-4">
           <span role="status" className={message ? 'text-success' : 'text-text-muted'}>
             {message ?? (unmarked > 0 ? `Без отметки: ${unmarked}` : '')}

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gte, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
-import { addDays, attendance, fromLocal, groupStudents, groups, lessons, students, toLocal, type Db } from '@crm/db';
+import { addDays, attendance, fromLocal, groupStudents, groups, lessons, students, toLocal, waitUntil, type Db } from '@crm/db';
 import {
   attendancePercent,
   countAttendance,
@@ -17,6 +17,7 @@ import { InjectDb } from '../db/db.module';
 import { timeZone } from '../env';
 import { GroupsService } from '../groups/groups.service';
 import { LessonsService } from '../lessons/lessons.service';
+import { AbsenceNotifier } from '../telegram/absence-notifier';
 
 @Injectable()
 export class AttendanceService {
@@ -24,6 +25,7 @@ export class AttendanceService {
     @InjectDb() private readonly db: Db,
     private readonly lessons: LessonsService,
     private readonly groups: GroupsService,
+    private readonly absences: AbsenceNotifier,
   ) {}
 
   async forLesson(actor: AuthUser, lessonId: string): Promise<LessonAttendanceDto> {
@@ -43,7 +45,7 @@ export class AttendanceService {
       throw new BadRequestException('Студент не учился в этой группе в день урока');
     }
 
-    await this.db
+    const changed = await this.db
       .insert(attendance)
       .values(marks.map((m) => ({ ...m, lessonId, markedBy: actor.id })))
       .onConflictDoUpdate({
@@ -51,7 +53,16 @@ export class AttendanceService {
         set: { status: sql`excluded.status`, markedBy: actor.id, markedAt: sql`now()` },
         // Автора и время меняем, только если изменилась сама отметка
         setWhere: sql`${attendance.status} <> excluded.status`,
-      });
+      })
+      .returning({ studentId: attendance.studentId, status: attendance.status });
+    // Вернулись только новые и изменённые отметки, поэтому повторное сохранение родителей не беспокоит.
+    // Ответ преподавателю Telegram не ждёт; waitUntil не даёт Vercel остановить функцию раньше отправки
+    waitUntil(
+      this.absences.notify(
+        lesson,
+        changed.filter((c) => c.status === 'absent').map((c) => c.studentId),
+      ),
+    );
     return this.forLesson(actor, lessonId);
   }
 

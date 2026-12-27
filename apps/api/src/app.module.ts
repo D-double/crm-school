@@ -36,6 +36,7 @@ import { HealthController } from './health/health.controller';
 import { BillingController } from './billing/billing.controller';
 import { CronController } from './billing/cron.controller';
 import { BillingService } from './billing/billing.service';
+import { AbsenceNotifier } from './telegram/absence-notifier';
 import { TelegramController } from './telegram/telegram.controller';
 import { TelegramService } from './telegram/telegram.service';
 import { TokensController } from './tokens/tokens.controller';
@@ -81,6 +82,7 @@ import { UsersService } from './users/users.service';
     ParentsService,
     UsersService,
     TelegramService,
+    AbsenceNotifier,
     SiteDb,
     SiteChatService,
     { provide: APP_FILTER, useClass: PgErrorFilter },

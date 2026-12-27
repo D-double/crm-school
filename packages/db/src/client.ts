@@ -3,6 +3,9 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema';
 
+/** Для API: отдельная зависимость там дала бы вторую копию drizzle-orm с несовместимыми типами. */
+export { waitUntil } from '@vercel/functions';
+
 export type Db = NodePgDatabase<typeof schema>;
 
 /**

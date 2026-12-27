@@ -1,6 +1,6 @@
 /**
  * Родители и Telegram-бот (SPEC.md, раздел 10): коды привязки, команды, «только свой ребёнок».
- * Telegram не вызывается: тест сам шлёт webhook и читает ответ.
+ * Telegram не вызывается: тест сам шлёт webhook и читает ответ, а отправка о пропуске подменена.
  */
 import type { INestApplication } from '@nestjs/common';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -10,6 +10,7 @@ import {
   addDays, attendance, charges, courses, createDb, fromLocal, groups, groupStudents, lessons, parents, payments, rooms, students, toLocal,
 } from '@crm/db';
 import { createApp } from '../src/create-app';
+import { AbsenceNotifier } from '../src/telegram/absence-notifier';
 
 const RUN = `${Date.now().toString(36)}${process.pid}`;
 const TZ = 'Asia/Tashkent';
@@ -26,7 +27,7 @@ let roomId: string;
 let courseId: string;
 
 const http = () => request(app.getHttpServer());
-const as = (who: string, method: 'get' | 'post' | 'delete', path: string) => http()[method](`/api${path}`).set('Cookie', cookie[who] ?? '');
+const as = (who: string, method: 'get' | 'post' | 'put' | 'delete', path: string) => http()[method](`/api${path}`).set('Cookie', cookie[who] ?? '');
 const newChat = () => randomInt(10 ** 11, 10 ** 12);
 const hook = (body: object, secret: string | null = SECRET) => {
   const req = http().post('/api/telegram/webhook');
@@ -209,4 +210,84 @@ it('новый код отменяет прежний и переключает 
 
   await as('admin', 'delete', `/parents/${other.id}`).expect(200);
   expect(await say(chat, '/debt')).toMatch(/код привязки/);
+});
+
+describe('Сообщение о пропуске', () => {
+  const TOKEN = `fake-${RUN}`;
+  const sent: Array<{ chat_id: number; text: string }> = [];
+  let answer: () => Promise<Response>;
+  let lessonOf: string[]; // прошедший урок каждой группы
+  let notify: jest.SpyInstance;
+
+  /** Отмечает урок и ждёт, пока закончится отправка. Возвращает, что ушло в Telegram. */
+  async function mark(student: number, status: string) {
+    sent.length = 0;
+    await as('admin', 'put', `/lessons/${lessonOf[student]}/attendance`)
+      .send({ marks: [{ studentId: studentIds[student], status }] })
+      .expect(200);
+    await Promise.all(notify.mock.results.map((r) => r.value));
+    return [...sent];
+  }
+
+  beforeAll(async () => {
+    process.env.TELEGRAM_BOT_TOKEN = TOKEN;
+    notify = jest.spyOn(app.get(AbsenceNotifier), 'notify');
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      expect(url).toBe(`https://api.telegram.org/bot${TOKEN}/sendMessage`);
+      sent.push(JSON.parse(String(init!.body)));
+      return answer();
+    });
+    const day = fromLocal(addDays(today, -2), '00:00', TZ);
+    lessonOf = await Promise.all(
+      groupIds.map(async (id) => {
+        const rows = await db.select({ id: lessons.id, at: lessons.startsAt }).from(lessons).where(eq(lessons.groupId, id));
+        return rows.find((l) => l.at >= day && l.at < fromLocal(addDays(today, -1), '00:00', TZ))!.id;
+      }),
+    );
+    await db.delete(parents).where(inArray(parents.studentId, studentIds));
+  });
+  beforeEach(() => {
+    answer = async () => new Response('{"ok":true}');
+  });
+  afterAll(() => {
+    process.env.TELEGRAM_BOT_TOKEN = '';
+    jest.restoreAllMocks();
+  });
+
+  it('приходит всем привязанным родителям этого ребёнка и только один раз', async () => {
+    const [mom, dad, stranger] = [newChat(), newChat(), newChat()];
+    await say(mom, (await addParent(0)).linkCode);
+    await say(dad, (await addParent(0)).linkCode);
+    await say(stranger, (await addParent(1)).linkCode);
+    await addParent(0); // код выдан, но бот не подключён
+
+    const messages = await mark(0, 'absent');
+    expect(messages.map((m) => m.chat_id).sort()).toEqual([mom, dad].sort());
+    expect(messages[0].text).toContain(`Пропуск урока: Ребёнок0 ${RUN}`);
+    expect(messages[0].text).toContain(`${short(addDays(today, -2))} в 01:00, группа Группа0 ${RUN}`);
+
+    expect(await mark(0, 'absent')).toEqual([]); // сохранили ещё раз
+    for (const status of ['present', 'late', 'excused']) expect(await mark(0, status)).toEqual([]);
+  });
+
+  it('сбой Telegram не мешает сохранить отметку', async () => {
+    const errors = [async () => new Response('{"ok":false}', { status: 403 }), async () => Promise.reject(new Error('нет сети'))];
+    for (const error of errors) {
+      await mark(0, 'present');
+      answer = error;
+      expect(await mark(0, 'absent')).toHaveLength(2);
+      const [row] = await db.select().from(attendance).where(eq(attendance.lessonId, lessonOf[0]));
+      expect(row.status).toBe('absent');
+    }
+  });
+
+  it('без токена бота ничего не отправляется', async () => {
+    await mark(0, 'present');
+    process.env.TELEGRAM_BOT_TOKEN = '';
+    try {
+      expect(await mark(0, 'absent')).toEqual([]);
+    } finally {
+      process.env.TELEGRAM_BOT_TOKEN = TOKEN;
+    }
+  });
 });
