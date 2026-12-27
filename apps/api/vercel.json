@@ -3,6 +3,7 @@
   "framework": null,
   "buildCommand": "cd ../.. && pnpm build:packages && pnpm --filter @crm/api build",
   "outputDirectory": "public",
+  "git": { "deploymentEnabled": { "**": false, "main": true } },
   "regions": ["cle1"],
   "functions": {
     "api/index.js": { "maxDuration": 120 }

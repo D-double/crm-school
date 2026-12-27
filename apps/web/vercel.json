@@ -2,5 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "buildCommand": "cd ../.. && pnpm --filter @crm/shared build && pnpm --filter @crm/web build",
+  "git": { "deploymentEnabled": { "**": false, "main": true } },
   "regions": ["cle1"]
 }

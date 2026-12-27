@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
+  tests: # имя указано в Deployment Checks на Vercel: без этой проверки сайт не обновится
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
