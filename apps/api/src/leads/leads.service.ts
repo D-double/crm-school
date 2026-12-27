@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, gt, isNull, or, sql, type SQL } from 'drizzle-orm';
 import {
+  chargeMonths,
   courses,
   fromLocal,
   groupStudents,
@@ -154,6 +155,7 @@ export class LeadsService {
         .values({ userId: user.id, leadId: lead.id, fullName: lead.fullName, phone: lead.phone })
         .returning({ id: students.id });
       await tx.insert(groupStudents).values({ groupId: group.id, studentId: student.id, joinedAt: today });
+      await chargeMonths(tx, { toMonth: today.slice(0, 7), studentId: student.id }); // первый месяц — сразу
       return { studentId: student.id, email: input.email, groupName: group.name };
     });
   }

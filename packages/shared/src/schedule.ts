@@ -19,7 +19,7 @@ export type GroupStatus = keyof typeof GROUP_STATUS_LABELS;
 export type LessonStatus = 'planned' | 'done' | 'cancelled';
 
 // ---------- входные данные ----------
-const isoDate = (message: string) =>
+export const isoDate = (message: string) =>
   z.string({ error: message }).refine((v) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
     const d = new Date(`${v}T00:00:00Z`);

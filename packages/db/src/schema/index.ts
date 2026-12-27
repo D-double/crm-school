@@ -15,6 +15,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  pgView,
   smallint,
   text,
   time,
@@ -253,6 +254,14 @@ export const payments = pgTable(
     check('payments_amount_positive', sql`${t.amount} > 0`),
   ],
 );
+
+/** Долг = начислено − оплачено. Само представление создаёт миграция 0002, здесь — только его описание. */
+export const studentBalance = pgView('v_student_balance', {
+  studentId: uuid('student_id').notNull(),
+  charged: money('charged').notNull(),
+  paid: money('paid').notNull(),
+  debt: money('debt').notNull(),
+}).existing();
 
 // ---------- ИИ и RAG ----------
 export const documents = pgTable('documents', {

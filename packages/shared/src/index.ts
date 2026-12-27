@@ -4,3 +4,4 @@ export * from './auth';
 export * from './schedule';
 export * from './leads';
 export * from './attendance';
+export * from './billing';

@@ -444,3 +444,108 @@ Set up this app on Neon.
 ```
 
 **Итог:** посещаемость и подсветка меню (промпты №22–23) закоммичены, перед коммитом изменения проверены на секреты. Отправлено в `main` на GitHub обычным push.
+
+---
+
+## 25. 2026-12-27
+
+**Режим:** auto
+
+**Промпт:**
+
+```text
+я сделал изменения на github, скачай, запусти проект. Если понадобятся какие-то данные из .env, скажи я их добавлю
+```
+
+**Итог:** скачаны 4 новых коммита с GitHub (`git pull --ff-only`, без конфликтов): лиды, курсы/аудитории/группы/расписание, посещаемость, исправление перенаправления; 2 новые миграции. Новых переменных в `.env` не нужно. `pnpm install`, сборка пакетов, миграции применены к Neon, сид ничего не задвоил (данные уже были). Тесты API: 5 наборов, 74 теста прошли. Проект запущен (`pnpm dev`): health — база и хранилище доступны, вход под 4 ролями работает, каждая роль открывает только свои страницы.
+
+---
+
+## 26. 2026-12-27
+
+**Режим:** auto
+
+**Промпт:**
+
+```text
+GET http://localhost:3000/@vite/client net::ERR_ABORTED 404 (Not Found)
+(индекс):28  GET http://localhost:3000/src/main.tsx net::ERR_ABORTED 404 (Not Found)
+(индекс):30  GET http://localhost:3000/@vite-plugin-pwa/pwa-entry-point-loaded net::ERR_ABORTED 404 (Not Found)
+(индекс):35  GET http://localhost:3000/manifest.webmanifest 404 (Not Found)
+(индекс):1 Manifest fetch from http://localhost:3000/manifest.webmanifest failed, code 404
+manifest.webmanifest:1  GET http://localhost:3000/manifest.webmanifest 404 (Not Found)
+(индекс):1 Manifest fetch from http://localhost:3000/manifest.webmanifest failed, code 404
+```
+
+**Итог:** ошибка не в проекте. Сервер на порту 3000 отдаёт страницу Next.js (заголовок «CRM учебного центра», скрипты `_next/static`), в коде проекта нет ни Vite, ни PWA, ни service worker. Запросы `@vite/client`, `src/main.tsx`, `manifest.webmanifest` идут из старой страницы другого Vite-PWA-проекта, который раньше работал на `localhost:3000`: её service worker остался в браузере и подменяет ответ. Пользователю дана инструкция: удалить service worker и данные сайта `localhost:3000` в DevTools, обновить страницу. Код не менялся.
+
+---
+
+## 27. 2026-12-27
+
+**Режим:** auto
+
+**Промпт:**
+
+```text
+сделай так чтобы такие ошибки не выходили, так как клиент не будет делать эти действия
+```
+
+**Итог:** браузер теперь сам убирает оставшийся от другого сайта service worker — клиенту ничего чистить не нужно. Добавлены: `apps/web/public/sw.js` и `service-worker.js` — service worker-«уборщик» (при проверке обновления заменяет чужой, удаляет его кеш, снимает регистрацию и перезагружает вкладку), заголовок `Cache-Control: no-cache` для них в `next.config.ts`, компонент `components/stale-sw-cleanup.tsx` в корневом layout (снимает любые service worker с другими именами файлов), иконка сайта `app/icon.svg` (убрала 404 на `favicon.ico`). Проверено в Chrome без окна: имитация старого Vite-PWA → при обычном заходе страница сама сменилась на вход в CRM, service worker удалён, при следующем заходе ошибок в консоли нет. `tsc` без ошибок.
+
+---
+
+## 28. 2026-12-27
+
+**Режим:** auto
+
+**Промпт:**
+
+```text
+workbox-afac4cd2.js:44 workbox Router is responding to: https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&display=swap
+workbox-afac4cd2.js:44 Found a route to handle this request: RegExpRoute {handler: CacheFirst, method: 'GET', match: ƒ}
+workbox-afac4cd2.js:44 workbox Using CacheFirst to respond to 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&display=swap'
+workbox-afac4cd2.js:44 Found a cached response in the 'google-fonts-cache' cache.
+workbox-afac4cd2.js:44 View the final response here.
+(индекс):4  GET http://localhost:3000/@vite/client net::ERR_ABORTED 404 (Not Found)
+(индекс):28  GET http://localhost:3000/src/main.tsx net::ERR_ABORTED 404 (Not Found)
+(индекс):30  GET http://localhost:3000/@vite-plugin-pwa/pwa-entry-point-loaded net::ERR_ABORTED 404 (Not Found)
+(индекс):35  GET http://localhost:3000/manifest.webmanifest 404 (Not Found)
+(индекс):1 Manifest fetch from http://localhost:3000/manifest.webmanifest failed, code 404
+manifest.webmanifest:1  GET http://localhost:3000/manifest.webmanifest 404 (Not Found)
+(индекс):1 Manifest fetch from http://localhost:3000/manifest.webmanifest failed, code 404
+```
+
+**Итог:** у клиента остался service worker Vite PWA в режиме разработки: он зарегистрирован как `/dev-sw.js?dev-sw`, а «уборщик» из промпта №27 отдавался только по `sw.js` и `service-worker.js`. Теперь `next.config.ts` отдаёт `public/sw.js` по всем типовым именам: `sw.js`, `dev-sw.js`, `service-worker.js`, `serviceworker.js`, `ngsw-worker.js`, `firebase-messaging-sw.js`. Лишний `public/service-worker.js` удалён. Пробовал запасной заголовок `Clear-Site-Data` — он удалял чужой service worker, но мешал «уборщику» перезагрузить вкладку, страница чинилась только со второго захода, поэтому заголовок убран. Проверено в Chrome без окна на имитации Vite PWA dev с кешем Workbox: при первом же заходе страница сама сменилась на вход в CRM, service worker удалён, при следующем заходе ошибок нет. `tsc` без ошибок.
+
+---
+
+## 29. 2026-12-27
+
+**Режим:** auto
+
+**Промпт:**
+
+```text
+Добавь начисления и оплаты. Каждый месяц на каждое зачисление в группу создаётся начисление по цене курса. Менеджер вносит оплату: студент, сумма, дата, способ (наличные, карта, перевод), комментарий.
+Долг считается сам: начислено минус оплачено (представление v_student_balance из ER-схемы). Руками долг не вводится.
+Страницы: оплаты студента с историей и текущим долгом, список должников с фильтром по группе. Студент видит только свои оплаты и долг. Преподаватель оплат не видит совсем.
+Проверь на примере: курс 500 000 сум в месяц, студент учится 2 месяца, заплатил 700 000. Долг должен быть 300 000.
+Запиши этот промпт в PROMPTS.md.
+```
+
+**Итог:** сделаны начисления, оплаты и долг. Начисления создаёт сам API (при запуске, затем раз в час, и сразу при превращении лида в студента), без дублей; есть кнопка «Начислить за месяц». Менеджер и админ: `/app/payments` (должники, фильтр по группе, последние оплаты, форма оплаты) и `/app/payments/<студент>` (долг, история оплат, начисления). Студент видит свои деньги в `/app/me`, преподаватель получает 403 на всех эндпоинтах денег. Долг берётся только из `v_student_balance`, схема базы не менялась. Пример из промпта проверен тестом и в интерфейсе: студент «Расчёт Примеров» (группа Math-1), 500 000 × 2 − 700 000 = 300 000. Тесты API: 6 наборов, 81 тест прошли; страницы проверены в Chrome под менеджером, студентом и преподавателем. Не сделано: удаление ошибочной оплаты (по SPEC нужен лог действий, которого нет в ER-схеме); для Vercel таймер нужно заменить на Vercel Cron.
+
+---
+
+## 30. 2026-12-27
+
+**Режим:** auto
+
+**Промпт:**
+
+```text
+Закоммить и отправь
+```
+
+**Итог:** начисления и оплаты (промпт №29) и очистка чужого service worker (промпты №26–28) закоммичены двумя коммитами, перед коммитом изменения проверены на секреты. Отправлено в `main` на GitHub.

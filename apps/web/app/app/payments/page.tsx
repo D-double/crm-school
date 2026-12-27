@@ -1,14 +1,122 @@
-import { Placeholder } from '@/components/placeholder';
+import Link from 'next/link';
+import { formatMoney, type DebtorsDto, type GroupDto, type PaymentDto, type StudentBalanceDto } from '@crm/shared';
+import { DebtText, cardClass, headClass } from '@/components/billing';
 import { apiServerFetch } from '@/lib/api-server';
+import { today } from '@/lib/week';
+import { ChargeForm, PaymentButton } from './payment-panel';
+import { PaymentsTable } from './payments-table';
 
-export const dynamic = 'force-dynamic';
+type Search = Record<'groupId' | 'show', string | string[] | undefined>;
+const inputClass = 'h-9 rounded-md border border-border bg-surface px-3';
 
-export default async function PaymentsPage() {
-  const res = await apiServerFetch('/payments');
-  const rows: unknown[] = res.ok ? await res.json() : [];
+async function load<T>(path: string): Promise<T> {
+  const res = await apiServerFetch(path);
+  if (!res.ok) throw new Error(`API ${path}: ${res.status}`);
+  return res.json();
+}
+
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const params = await searchParams;
+  const showAll = params.show === 'all';
+  const [groups, everyone, payments] = await Promise.all([
+    load<GroupDto[]>('/groups'),
+    load<StudentBalanceDto[]>('/balances'),
+    load<PaymentDto[]>('/payments'),
+  ]);
+  // Незнакомая группа в адресе — показываем всех
+  const groupId = groups.find((g) => g.id === params.groupId)?.id ?? '';
+  const query = groupId ? `?groupId=${groupId}` : '';
+  const [debtors, rows] = await Promise.all([
+    load<DebtorsDto>(`/balances/debtors${query}`),
+    showAll ? load<StudentBalanceDto[]>(`/balances${query}`) : null,
+  ]);
+  const items = rows ?? debtors.items;
+
   return (
-    <Placeholder title="Оплаты" step="Начисления, оплаты, долг">
-      <p>{res.ok ? `Оплат в базе: ${rows.length}` : 'Нет доступа к оплатам'}</p>
-    </Placeholder>
+    <section className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold">Оплаты и долги</h1>
+        <PaymentButton students={everyone.map((s) => ({ id: s.studentId, fullName: s.fullName }))} today={today()} />
+      </div>
+
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <form className="flex flex-wrap items-end gap-3">
+          <label className="space-y-1">
+            <span className="block text-xs font-medium">Группа</span>
+            <select key={groupId} name="groupId" defaultValue={groupId} className={inputClass}>
+              <option value="">Все группы</option>
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1">
+            <span className="block text-xs font-medium">Показать</span>
+            <select key={String(showAll)} name="show" defaultValue={showAll ? 'all' : ''} className={inputClass}>
+              <option value="">Только должников</option>
+              <option value="all">Всех студентов</option>
+            </select>
+          </label>
+          <button type="submit" className="h-9 rounded-md border border-border bg-surface px-4 hover:bg-surface-muted">
+            Показать
+          </button>
+        </form>
+        <ChargeForm month={today().slice(0, 7)} />
+      </div>
+
+      <div className="space-y-2">
+        <h2 className="text-lg font-semibold">{showAll ? 'Студенты' : 'Должники'}</h2>
+        <p className="text-text-muted tabular-nums">
+          Должников: {debtors.items.length}, общий долг: {formatMoney(debtors.totalDebt)}.
+          {groupId && ' Долг студента показан целиком, по всем его группам.'}
+        </p>
+        <div className={cardClass}>
+          <table className="w-full">
+            <thead className={headClass}>
+              <tr>
+                <th className="px-4 py-2 font-medium">Студент</th>
+                <th className="px-4 py-2 font-medium">Группы</th>
+                <th className="px-4 py-2 font-medium">Телефон</th>
+                <th className="px-4 py-2 text-right font-medium">Начислено</th>
+                <th className="px-4 py-2 text-right font-medium">Оплачено</th>
+                <th className="px-4 py-2 text-right font-medium">Баланс</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-6 text-text-muted">
+                    {showAll ? 'Студентов нет.' : 'Должников нет.'}
+                  </td>
+                </tr>
+              )}
+              {items.map((s) => (
+                <tr key={s.studentId} className="h-11 border-t border-border">
+                  <td className="px-4 font-medium">
+                    <Link href={`/app/payments/${s.studentId}`} className="text-primary hover:underline">
+                      {s.fullName}
+                    </Link>
+                  </td>
+                  <td className="px-4">{s.groups.join(', ') || '—'}</td>
+                  <td className="px-4 whitespace-nowrap tabular-nums">{s.phone ?? '—'}</td>
+                  <td className="px-4 text-right whitespace-nowrap tabular-nums">{formatMoney(s.charged)}</td>
+                  <td className="px-4 text-right whitespace-nowrap tabular-nums">{formatMoney(s.paid)}</td>
+                  <td className="px-4 text-right font-medium whitespace-nowrap tabular-nums">
+                    <DebtText debt={s.debt} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <h2 className="text-lg font-semibold">Последние оплаты</h2>
+        <PaymentsTable payments={payments} withStudent />
+      </div>
+    </section>
   );
 }

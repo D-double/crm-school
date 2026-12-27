@@ -19,14 +19,15 @@ import { LessonsService } from './lessons/lessons.service';
 import { RoomsController } from './rooms/rooms.controller';
 import { StorageModule } from './storage/storage.module';
 import { HealthController } from './health/health.controller';
-import { PaymentsController } from './payments/payments.controller';
+import { BillingController } from './billing/billing.controller';
+import { BillingService } from './billing/billing.service';
 import { UsersController } from './users/users.controller';
 
 @Module({
   imports: [DbModule, StorageModule, AuthModule, ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }])],
   controllers: [
     HealthController,
-    PaymentsController,
+    BillingController,
     DocumentsController,
     UsersController,
     CoursesController,
@@ -41,6 +42,7 @@ import { UsersController } from './users/users.controller';
     LessonsService,
     LeadsService,
     AttendanceService,
+    BillingService,
     { provide: APP_FILTER, useClass: PgErrorFilter },
     // Порядок важен: сначала кто вы (AuthGuard), потом что вам можно (RolesGuard)
     { provide: APP_GUARD, useClass: AuthGuard },

@@ -1,0 +1,205 @@
+import { BadRequestException, Injectable, Logger, NotFoundException, type OnApplicationShutdown } from '@nestjs/common';
+import { and, asc, desc, eq, exists, gt, sql, type SQL } from 'drizzle-orm';
+import {
+  chargeMonths,
+  charges,
+  courses,
+  fromLocal,
+  groupStudents,
+  groups,
+  payments,
+  studentBalance,
+  students,
+  toLocal,
+  users,
+  type Db,
+} from '@crm/db';
+import type {
+  BalancesQuery,
+  ChargeDto,
+  DebtorsDto,
+  MyBillingDto,
+  PaymentDto,
+  PaymentInput,
+  StudentBalanceDto,
+  StudentBillingDto,
+} from '@crm/shared';
+import type { AuthUser } from '../common/auth-user';
+import { InjectDb } from '../db/db.module';
+import { timeZone } from '../env';
+
+const HOUR = 3_600_000;
+const today = () => toLocal(new Date(), timeZone()).date;
+const currentMonth = () => today().slice(0, 7);
+
+@Injectable()
+export class BillingService implements OnApplicationShutdown {
+  private readonly logger = new Logger(BillingService.name);
+  private timer?: NodeJS.Timeout;
+
+  constructor(@InjectDb() private readonly db: Db) {}
+
+  // ---------- начисления ----------
+
+  /** При запуске API и затем раз в час досоздаёт недостающие начисления по текущий месяц включительно. */
+  startAutoCharge() {
+    const run = () =>
+      chargeMonths(this.db, { toMonth: currentMonth() })
+        .then((created) => created > 0 && this.logger.log(`Создано начислений: ${created}`))
+        .catch((e) => this.logger.error(`Не удалось создать начисления: ${e.message}`));
+    void run();
+    this.timer = setInterval(run, HOUR);
+    this.timer.unref();
+  }
+
+  onApplicationShutdown() {
+    clearInterval(this.timer);
+  }
+
+  async run(period: string): Promise<{ created: number }> {
+    if (period > currentMonth()) throw new BadRequestException('Начислить за будущий месяц нельзя');
+    return { created: await chargeMonths(this.db, { fromMonth: period, toMonth: period }) };
+  }
+
+  // ---------- оплаты ----------
+
+  payments(): Promise<PaymentDto[]> {
+    return this.findPayments(undefined, 100);
+  }
+
+  async pay(actor: AuthUser, { paidAt, ...input }: PaymentInput): Promise<PaymentDto> {
+    if (paidAt > today()) throw new BadRequestException('Дата оплаты не может быть в будущем');
+    if ((await this.db.$count(students, eq(students.id, input.studentId))) === 0) {
+      throw new BadRequestException('Студент не найден');
+    }
+    const [row] = await this.db
+      .insert(payments)
+      .values({
+        ...input,
+        acceptedBy: actor.id,
+        // Менеджер вводит только дату; за сегодня пишем точное время, за прошлые дни — полдень
+        paidAt: paidAt === today() ? new Date() : fromLocal(paidAt, '12:00', timeZone()),
+      })
+      .returning({ id: payments.id });
+    return (await this.findPayments(eq(payments.id, row.id)))[0];
+  }
+
+  // ---------- долг: только из v_student_balance ----------
+
+  balances({ groupId }: BalancesQuery): Promise<StudentBalanceDto[]> {
+    return this.findBalances(this.inGroup(groupId), asc(students.fullName));
+  }
+
+  /** Должники, самый большой долг сверху. */
+  async debtors({ groupId }: BalancesQuery): Promise<DebtorsDto> {
+    const where = and(gt(studentBalance.debt, '0'), this.inGroup(groupId));
+    const [items, [total]] = await Promise.all([
+      this.findBalances(where, desc(studentBalance.debt), asc(students.fullName)),
+      this.db
+        .select({ debt: sql<string>`coalesce(sum(${studentBalance.debt}), 0)::text` })
+        .from(studentBalance)
+        .innerJoin(students, eq(students.id, studentBalance.studentId))
+        .where(where),
+    ]);
+    return { totalDebt: total.debt, items };
+  }
+
+  async student(id: string): Promise<StudentBillingDto> {
+    const [[row], chargeRows, paymentRows] = await Promise.all([
+      this.findBalances(eq(students.id, id)),
+      this.findCharges(id),
+      this.findPayments(eq(payments.studentId, id)),
+    ]);
+    if (!row) throw new NotFoundException('Студент не найден');
+    const { fullName, phone, charged, paid, debt } = row;
+    return {
+      student: { id, fullName, phone },
+      balance: { charged, paid, debt },
+      charges: chargeRows,
+      payments: paymentRows,
+    };
+  }
+
+  /** Студент берётся только из сессии, поэтому чужие оплаты запросить нельзя. */
+  async mine(actor: AuthUser): Promise<MyBillingDto> {
+    if (!actor.studentId) return { balance: { charged: '0', paid: '0', debt: '0' }, charges: [], payments: [] };
+    const all = await this.student(actor.studentId);
+    return {
+      balance: all.balance,
+      charges: all.charges,
+      payments: all.payments.map(({ id, amount, paidAt, method }) => ({ id, amount, paidAt, method })),
+    };
+  }
+
+  // ---------- внутреннее ----------
+
+  /** Студенты, которые учатся или учились в группе: долг ушедших тоже нужно видеть. */
+  private inGroup(groupId?: string): SQL | undefined {
+    if (!groupId) return undefined;
+    return exists(
+      this.db
+        .select({ x: sql`1` })
+        .from(groupStudents)
+        .where(and(eq(groupStudents.studentId, students.id), eq(groupStudents.groupId, groupId))),
+    );
+  }
+
+  private findBalances(where: SQL | undefined, ...order: SQL[]): Promise<StudentBalanceDto[]> {
+    return this.db
+      .select({
+        studentId: students.id,
+        fullName: students.fullName,
+        phone: students.phone,
+        groups: sql<string[]>`array(
+          select g.name from group_students gs join groups g on g.id = gs.group_id
+          where gs.student_id = ${studentBalance.studentId} order by g.name
+        )`,
+        charged: studentBalance.charged,
+        paid: studentBalance.paid,
+        debt: studentBalance.debt,
+      })
+      .from(studentBalance)
+      .innerJoin(students, eq(students.id, studentBalance.studentId))
+      .where(where)
+      .orderBy(...order);
+  }
+
+  private async findCharges(studentId: string): Promise<ChargeDto[]> {
+    const rows = await this.db
+      .select({
+        id: charges.id,
+        period: charges.period,
+        groupName: groups.name,
+        courseName: courses.name,
+        amount: charges.amount,
+      })
+      .from(charges)
+      .innerJoin(groupStudents, eq(groupStudents.id, charges.enrollmentId))
+      .innerJoin(groups, eq(groups.id, groupStudents.groupId))
+      .innerJoin(courses, eq(courses.id, groups.courseId))
+      .where(eq(groupStudents.studentId, studentId))
+      .orderBy(desc(charges.period), asc(groups.name));
+    return rows.map((r) => ({ ...r, period: r.period.slice(0, 7) }));
+  }
+
+  private async findPayments(where: SQL | undefined, limit?: number): Promise<PaymentDto[]> {
+    const query = this.db
+      .select({
+        id: payments.id,
+        studentId: payments.studentId,
+        studentName: students.fullName,
+        amount: payments.amount,
+        paidAt: payments.paidAt,
+        method: payments.method,
+        acceptedBy: users.fullName,
+        comment: payments.comment,
+      })
+      .from(payments)
+      .innerJoin(students, eq(students.id, payments.studentId))
+      .leftJoin(users, eq(users.id, payments.acceptedBy))
+      .where(where)
+      .orderBy(desc(payments.paidAt), desc(payments.id));
+    const rows = await (limit ? query.limit(limit) : query);
+    return rows.map((r) => ({ ...r, paidAt: toLocal(r.paidAt, timeZone()).date }));
+  }
+}

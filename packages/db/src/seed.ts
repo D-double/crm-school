@@ -5,10 +5,11 @@
  */
 import './env';
 import { and, asc, eq, gte, inArray, lt } from 'drizzle-orm';
+import { chargeMonths } from './billing';
 import { createDb, type Db } from './client';
 import { addDays, fromLocal, planLessons, toLocal } from './lesson-dates';
 import { hashPassword } from './password';
-import { attendance, courses, groupStudents, groups, leadStatusHistory, leads, lessons, rooms, scheduleSlots, students, users } from './schema';
+import { attendance, courses, groupStudents, groups, leadStatusHistory, leads, lessons, payments, rooms, scheduleSlots, students, users } from './schema';
 
 type Role = 'admin' | 'manager' | 'teacher' | 'student';
 
@@ -280,6 +281,69 @@ async function seedAttendance(db: Db): Promise<number> {
   return marks.length;
 }
 
+/**
+ * Пример для проверки долга: курс 500 000 в месяц, учёба ноябрь–декабрь 2026, оплачено 700 000 → долг 300 000.
+ * Группа заканчивается в декабре, поэтому сумма со временем не меняется.
+ */
+const DEBT_EXAMPLE = {
+  course: { name: 'Математика', level: 'Базовый', priceMonth: '500000', description: 'Школьная математика с нуля.' },
+  group: { name: 'Math-1', startDate: '2026-11-02', endDate: '2026-12-31', maxStudents: 10 },
+  student: { fullName: 'Расчёт Примеров', phone: '+998 90 000-02-01' },
+};
+
+type DemoPayment = [amount: string, date: string, method: (typeof payments.$inferInsert)['method'], comment?: string];
+/** У студентов разное состояние: долг, полная оплата, ни одной оплаты, переплата. */
+const DEMO_PAYMENTS: Record<string, DemoPayment[]> = {
+  '+998 90 000-02-01': [['500000', '2026-11-05', 'cash', 'За ноябрь'], ['200000', '2026-12-10', 'card', 'Часть за декабрь']],
+  'student1@school.demo': [['900000', '2026-12-08', 'card', 'Python за декабрь']],
+  'student2@school.demo': [['900000', '2026-12-08', 'cash'], ['1200000', '2026-12-14', 'transfer']],
+  'student4@school.demo': [['1500000', '2026-12-09', 'transfer', 'С авансом за январь']],
+  'student5@school.demo': [['700000', '2026-12-12', 'cash']],
+};
+
+/** Пример долга, начисления по текущий месяц и оплаты. Студентов, у которых оплаты уже есть, не трогаем. */
+async function seedBilling(db: Db): Promise<{ charged: number; paid: number }> {
+  const timeZone = process.env.APP_TIMEZONE || 'Asia/Tashkent';
+  const { course, group, student } = DEBT_EXAMPLE;
+  const found = await db.select({ id: students.id }).from(students).where(eq(students.phone, student.phone));
+  if (found.length === 0) {
+    await db.transaction(async (tx) => {
+      const [{ courseId }] = await tx.insert(courses).values(course).returning({ courseId: courses.id });
+      const [{ groupId }] = await tx
+        .insert(groups)
+        .values({ ...group, courseId, status: 'active' })
+        .returning({ groupId: groups.id });
+      const [{ studentId }] = await tx.insert(students).values(student).returning({ studentId: students.id });
+      await tx.insert(groupStudents).values({ groupId, studentId, joinedAt: group.startDate });
+    });
+  }
+
+  const charged = await chargeMonths(db, { toMonth: toLocal(new Date(), timeZone).date.slice(0, 7) });
+
+  const [manager] = await db.select({ id: users.id }).from(users).where(eq(users.email, 'manager@school.demo'));
+  const people = await db
+    .select({ id: students.id, phone: students.phone, email: users.email })
+    .from(students)
+    .leftJoin(users, eq(users.id, students.userId));
+  let paid = 0;
+  for (const [key, list] of Object.entries(DEMO_PAYMENTS)) {
+    const person = people.find((p) => p.email === key || p.phone === key);
+    if (!person || (await db.$count(payments, eq(payments.studentId, person.id))) > 0) continue;
+    await db.insert(payments).values(
+      list.map(([amount, date, method, comment]) => ({
+        studentId: person.id,
+        amount,
+        paidAt: fromLocal(date, '12:00', timeZone),
+        method,
+        comment,
+        acceptedBy: manager.id,
+      })),
+    );
+    paid += list.length;
+  }
+  return { charged, paid };
+}
+
 async function main() {
   const { db, pool } = createDb(process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL, 1);
 
@@ -314,12 +378,14 @@ async function main() {
   const createdGroups = await seedSchedule(db);
   const createdLeads = await seedLeads(db);
   const createdMarks = await seedAttendance(db);
+  const billing = await seedBilling(db);
 
   await pool.end();
   console.log(`Сид выполнен: ${DEMO_USERS.length} демо-пользователей (1 админ, 1 менеджер, 2 преподавателя, 5 студентов)`);
   console.log(`Расписание: ${DEMO_COURSES.length} курса, ${DEMO_ROOMS.length} аудитории, ${DEMO_GROUPS.length} группы (новых групп: ${createdGroups})`);
   console.log(`Лиды: ${DEMO_LEADS.length} (новых: ${createdLeads})`);
   console.log(`Посещаемость за две недели: новых отметок ${createdMarks}`);
+  console.log(`Деньги: новых начислений ${billing.charged}, новых оплат ${billing.paid}`);
 }
 
 main().catch((e) => {
