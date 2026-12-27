@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { canOpenPage, type LoginResponse } from '@crm/shared';
+import { ThemeToggle } from '@/components/theme-toggle';
 
 function LoginForm() {
   const router = useRouter();
@@ -72,7 +73,7 @@ function LoginForm() {
       <button
         type="submit"
         disabled={loading}
-        className="h-9 w-full rounded-md bg-primary font-medium text-white hover:bg-primary-hover disabled:opacity-60"
+        className="h-9 w-full rounded-md bg-primary font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
       >
         {loading ? 'Входим…' : 'Войти'}
       </button>
@@ -83,6 +84,7 @@ function LoginForm() {
 export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
+      <ThemeToggle className="absolute top-4 right-4 h-8" />
       <Suspense>
         <LoginForm />
       </Suspense>

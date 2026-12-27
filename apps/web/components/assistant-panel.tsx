@@ -66,7 +66,7 @@ export function AssistantPanel({ role }: { role: Role }) {
         aria-expanded={open}
         aria-controls="assistant-panel"
         onClick={() => (open ? close() : setOpen(true))}
-        className="h-8 rounded-md bg-primary px-3 font-medium text-white hover:bg-primary-hover"
+        className="h-8 shrink-0 rounded-md bg-primary px-3 whitespace-nowrap font-medium text-on-primary hover:bg-primary-hover"
       >
         Спросить ИИ
       </button>
@@ -171,7 +171,7 @@ export function AssistantPanel({ role }: { role: Role }) {
               <button
                 type="submit"
                 disabled={busy || !question.trim()}
-                className="h-9 rounded-md bg-primary px-3 font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+                className="h-9 rounded-md bg-primary px-3 font-medium text-on-primary hover:bg-primary-hover disabled:opacity-50"
               >
                 Отправить
               </button>

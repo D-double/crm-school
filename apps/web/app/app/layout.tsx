@@ -6,6 +6,7 @@ import { AssistantPanel } from '@/components/assistant-panel';
 import { LogoutButton } from '@/components/logout-button';
 import { SideNav } from '@/components/side-nav';
 import { DeniedNotice } from '@/components/denied-notice';
+import { ThemeToggle } from '@/components/theme-toggle';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
           <span>
             {user.fullName} · <span className="text-text-muted">{ROLE_LABELS[user.role]}</span>
           </span>
+          <ThemeToggle />
           <LogoutButton />
         </header>
         <main className="mx-auto w-full max-w-[1440px] p-6">

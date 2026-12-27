@@ -123,7 +123,7 @@ export function AttendanceForm({
             type="button"
             onClick={save}
             disabled={busy || changed.length === 0}
-            className="h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover disabled:opacity-60"
+            className="h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
           >
             {busy ? 'Сохраняем…' : 'Сохранить'}
           </button>

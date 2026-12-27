@@ -100,7 +100,7 @@ export function LeadsBoard({
           <button
             type="button"
             onClick={() => setOpen({ mode: 'new' })}
-            className="h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover"
+            className="h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover"
           >
             + Добавить лида
           </button>
@@ -241,7 +241,7 @@ function LeadCard({
             <button
               type="button"
               onClick={onConvert}
-              className="h-8 w-full rounded-md bg-primary font-medium text-white hover:bg-primary-hover"
+              className="h-8 w-full rounded-md bg-primary font-medium text-on-primary hover:bg-primary-hover"
             >
               Сделать студентом
             </button>

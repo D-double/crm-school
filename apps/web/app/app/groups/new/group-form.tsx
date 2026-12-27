@@ -253,7 +253,7 @@ export function GroupForm({
         <button
           type="submit"
           disabled={busy}
-          className="h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover disabled:opacity-60"
+          className="h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
         >
           {busy ? 'Создаём…' : 'Создать группу'}
         </button>

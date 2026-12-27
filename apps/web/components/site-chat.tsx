@@ -68,7 +68,7 @@ export function SiteChat({ courses }: { courses: SiteCourseDto[] }) {
         autoFocus={closed}
         type="button"
         onClick={() => setOpen(true)}
-        className="fixed right-4 bottom-4 z-40 h-12 rounded-full bg-primary px-5 font-medium text-white shadow-[0_8px_24px_rgba(16,24,40,.2)] hover:bg-primary-hover sm:right-6 sm:bottom-6"
+        className="fixed right-4 bottom-4 z-40 h-12 rounded-full bg-primary px-5 font-medium text-on-primary shadow-[0_8px_24px_rgba(16,24,40,.2)] hover:bg-primary-hover sm:right-6 sm:bottom-6"
       >
         Задать вопрос
       </button>
@@ -129,7 +129,7 @@ export function SiteChat({ courses }: { courses: SiteCourseDto[] }) {
                     <button
                       type="button"
                       onClick={() => setLeadForm(true)}
-                      className="h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover"
+                      className="h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover"
                     >
                       Оставить заявку
                     </button>
@@ -180,7 +180,7 @@ export function SiteChat({ courses }: { courses: SiteCourseDto[] }) {
               <button
                 type="submit"
                 disabled={busy || !question.trim()}
-                className="h-9 rounded-md bg-primary px-3 font-medium text-white hover:bg-primary-hover disabled:opacity-50"
+                className="h-9 rounded-md bg-primary px-3 font-medium text-on-primary hover:bg-primary-hover disabled:opacity-50"
               >
                 Отправить
               </button>
@@ -281,7 +281,7 @@ function LeadForm({
         <button
           type="submit"
           disabled={busy}
-          className="h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover disabled:opacity-60"
+          className="h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60"
         >
           {busy ? 'Отправляем…' : 'Отправить заявку'}
         </button>

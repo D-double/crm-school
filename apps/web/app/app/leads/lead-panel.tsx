@@ -19,7 +19,7 @@ import { formatDateTime, type ManagerOption } from './leads-board';
 
 const inputClass = 'h-9 w-full rounded-md border border-border bg-surface px-3';
 const primaryButton =
-  'h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover disabled:opacity-60';
+  'h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60';
 const plainButton = 'h-9 rounded-md border border-border bg-surface px-4 hover:bg-surface-muted';
 
 /** Боковая панель: карточка лида с историей или форма «Сделать студентом». */

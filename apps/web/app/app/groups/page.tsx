@@ -21,7 +21,7 @@ export default async function GroupsPage() {
         {canCreate && (
           <Link
             href="/app/groups/new"
-            className="inline-flex h-9 items-center rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover"
+            className="inline-flex h-9 items-center rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover"
           >
             + Создать группу
           </Link>

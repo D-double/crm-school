@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { formatMoney, type SiteCourseDto } from '@crm/shared';
 import { SiteChat } from '@/components/site-chat';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { apiServerFetch } from '@/lib/api-server';
 
 export const dynamic = 'force-dynamic';
@@ -23,9 +24,12 @@ export default async function HomePage() {
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
           <span className="text-base font-semibold">Учебный центр</span>
-          <Link href="/login" className="inline-flex h-9 items-center rounded-md border border-border px-4 font-medium hover:bg-surface-muted">
-            Войти в CRM
-          </Link>
+          <div className="flex items-center gap-3">
+            <ThemeToggle className="h-9" />
+            <Link href="/login" className="inline-flex h-9 items-center rounded-md border border-border px-4 font-medium whitespace-nowrap hover:bg-surface-muted">
+              Войти в CRM
+            </Link>
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-5xl space-y-12 px-4 pt-12 pb-24 sm:px-6">

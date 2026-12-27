@@ -118,7 +118,7 @@ export function Parents({ studentId, parents, botName }: StudentParentsDto & { s
           <span className="block text-xs font-medium">Телефон</span>
           <input name="phone" type="tel" placeholder="+998 90 000-00-00" className={`${inputClass} w-52`} />
         </label>
-        <button type="submit" disabled={busy} className="h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover disabled:opacity-60">
+        <button type="submit" disabled={busy} className="h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60">
           Добавить и выдать код
         </button>
       </form>

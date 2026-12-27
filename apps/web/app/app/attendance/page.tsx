@@ -53,7 +53,7 @@ export default async function AttendanceReportPage({ searchParams }: { searchPar
           <span className="block text-xs font-medium">По</span>
           <input key={to} type="date" name="to" required defaultValue={to} className={inputClass} />
         </label>
-        <button type="submit" className="h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover">
+        <button type="submit" className="h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover">
           Показать
         </button>
       </form>

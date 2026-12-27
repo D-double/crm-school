@@ -86,7 +86,7 @@ export function TokensClient({ tokens, owners, url }: { tokens: TokenDto[]; owne
             {TOKEN_LIFETIMES.map((d) => <option key={d} value={d}>{d} дней</option>)}
           </select>
         </label>
-        <button type="submit" disabled={busy} className="h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover disabled:opacity-60">
+        <button type="submit" disabled={busy} className="h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60">
           Создать токен
         </button>
       </form>

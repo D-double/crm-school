@@ -78,7 +78,7 @@ export function DocumentsClient({ initial, courses }: { initial: DocumentDto[]; 
           <span className="block text-xs font-medium">Файл (.pdf, .docx, .txt, .md) *</span>
           <input name="file" type="file" required accept=".pdf,.docx,.txt,.md" className="block" />
         </label>
-        <button type="submit" disabled={busy} className="h-9 rounded-md bg-primary px-4 font-medium text-white hover:bg-primary-hover disabled:opacity-60">
+        <button type="submit" disabled={busy} className="h-9 rounded-md bg-primary px-4 font-medium text-on-primary hover:bg-primary-hover disabled:opacity-60">
           {busy ? 'Загружаем и индексируем…' : 'Загрузить'}
         </button>
       </form>
